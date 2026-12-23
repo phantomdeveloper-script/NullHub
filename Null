@@ -345,7 +345,366 @@ local Binds = {
 }
 
 local CONFIG_FILE = "neonhub_config.json"
+local CONFIG_DIR = "nullhub_configs"
 local DUMP_FILE = "neonhub_dump.txt"
+
+-- Named config slots. Deep serialize State + keybinds + PB toggles so a share loads as their exact setup.
+NH.Config = {
+	active = "default",
+	list = {},
+}
+
+local function NH_cfgSanitizeName(name)
+	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	name = name:gsub("[^%w%-%_%. ]", "")
+	if #name == 0 then
+		name = "config"
+	end
+	if #name > 48 then
+		name = string.sub(name, 1, 48)
+	end
+	return name
+end
+
+local function NH_cfgPath(name)
+	return CONFIG_DIR .. "/" .. NH_cfgSanitizeName(name) .. ".json"
+end
+
+local function NH_cfgSerialize(value, depth)
+	depth = depth or 0
+	if depth > 10 then
+		return nil
+	end
+	local t = typeof(value)
+	if t == "number" or t == "string" or t == "boolean" then
+		return value
+	end
+	if t == "Color3" then
+		return { __t = "Color3", r = value.R, g = value.G, b = value.B }
+	end
+	if t == "EnumItem" then
+		return { __t = "EnumItem", enum = tostring(value.EnumType), name = value.Name }
+	end
+	if t == "table" then
+		local out = {}
+		for k, v in pairs(value) do
+			if type(k) == "string" or type(k) == "number" then
+				-- skip runtime / connection junk
+				if type(k) == "string" and (string.sub(k, 1, 1) == "_" or k == "Parent" or k == "Connection") then
+					-- skip
+				else
+					local sv = NH_cfgSerialize(v, depth + 1)
+					if sv ~= nil then
+						out[k] = sv
+					end
+				end
+			end
+		end
+		return out
+	end
+	return nil
+end
+
+local function NH_cfgDeserialize(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	if value.__t == "Color3" then
+		return Color3.new(value.r or 0, value.g or 0, value.b or 0)
+	end
+	if value.__t == "EnumItem" then
+		local ok, item = pcall(function()
+			return Enum[value.enum][value.name]
+		end)
+		if ok then
+			return item
+		end
+		return nil
+	end
+	local out = {}
+	for k, v in pairs(value) do
+		out[k] = NH_cfgDeserialize(v)
+	end
+	return out
+end
+
+-- Merge src into dst. Only overwrites keys that already exist on dst (exact field match, no ghost keys).
+local function NH_cfgMerge(dst, src)
+	if type(dst) ~= "table" or type(src) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for k, v in pairs(src) do
+		if dst[k] == nil then
+			-- unknown key on this build — ignore so foreign configs don't pollute State
+		elseif type(dst[k]) == "table" and type(v) == "table" and not v.__t then
+			n += NH_cfgMerge(dst[k], v)
+		else
+			local dv = NH_cfgDeserialize(v)
+			if typeof(dst[k]) == typeof(dv) or dst[k] == nil then
+				dst[k] = dv
+				n += 1
+			elseif type(dst[k]) == "number" and type(dv) == "number" then
+				dst[k] = dv
+				n += 1
+			elseif type(dst[k]) == "boolean" and type(dv) == "boolean" then
+				dst[k] = dv
+				n += 1
+			elseif type(dst[k]) == "string" and type(dv) == "string" then
+				dst[k] = dv
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+local function NH_cfgPackPB()
+	local out = {}
+	if type(NH.PB) ~= "table" then
+		return out
+	end
+	for k, v in pairs(NH.PB) do
+		if type(k) == "string" and string.sub(k, 1, 1) ~= "_" then
+			local tv = type(v)
+			if tv == "boolean" or tv == "number" or tv == "string" then
+				out[k] = v
+			end
+		end
+	end
+	return out
+end
+
+local function NH_cfgApplyPB(src)
+	if type(src) ~= "table" or type(NH.PB) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for k, v in pairs(src) do
+		if type(k) == "string" and string.sub(k, 1, 1) ~= "_" and NH.PB[k] ~= nil then
+			local cur = NH.PB[k]
+			local tv = type(cur)
+			if tv == "boolean" or tv == "number" or tv == "string" then
+				if type(v) == tv then
+					NH.PB[k] = v
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+function NH.Config.build()
+	return {
+		version = 2,
+		name = NH.Config.active or "default",
+		mode = NH.ActiveMode,
+		placeId = game.PlaceId,
+		savedAt = os.time(),
+		State = NH_cfgSerialize(State),
+		Binds = {
+			Menu = Binds.Menu and Binds.Menu.Name,
+			Fly = Binds.Fly and Binds.Fly.Name,
+			Noclip = Binds.Noclip and Binds.Noclip.Name,
+		},
+		PB = NH_cfgPackPB(),
+		HookMode = NH.Hook and NH.Hook.mode or "Function",
+	}
+end
+
+function NH.Config.apply(data)
+	if type(data) ~= "table" then
+		return false, "not a table"
+	end
+	local applied = 0
+	if type(data.State) == "table" then
+		applied += NH_cfgMerge(State, data.State)
+	else
+		-- legacy flat configs / partial shares
+		applied += NH_cfgMerge(State, data)
+	end
+	if type(data.Binds) == "table" then
+		for name, keyName in pairs(data.Binds) do
+			if type(keyName) == "string" and Binds[name] ~= nil then
+				local key = Enum.KeyCode[keyName]
+				if key then
+					Binds[name] = key
+					applied += 1
+				end
+			end
+		end
+	end
+	if type(data.PB) == "table" then
+		applied += NH_cfgApplyPB(data.PB)
+	end
+	if type(data.HookMode) == "string" and NH.Hook then
+		NH.Hook.mode = data.HookMode
+	end
+	if type(data.name) == "string" then
+		NH.Config.active = data.name
+	end
+	return true, applied
+end
+
+function NH.Config.ensureDir()
+	if type(makefolder) == "function" then
+		pcall(makefolder, CONFIG_DIR)
+	end
+end
+
+function NH.Config.refreshList()
+	NH.Config.ensureDir()
+	local names = {}
+	local seen = {}
+	local function add(n)
+		n = NH_cfgSanitizeName(n)
+		if not seen[n] then
+			seen[n] = true
+			names[#names + 1] = n
+		end
+	end
+	add("default")
+	if type(listfiles) == "function" then
+		local ok, files = pcall(listfiles, CONFIG_DIR)
+		if ok and type(files) == "table" then
+			for _, path in ipairs(files) do
+				local base = tostring(path):match("([^/\\]+)%.json$")
+				if base then
+					add(base)
+				end
+			end
+		end
+	end
+	-- also keep legacy single file as a named entry if present
+	if type(isfile) == "function" and isfile(CONFIG_FILE) then
+		add("legacy")
+	end
+	table.sort(names)
+	NH.Config.list = names
+	return names
+end
+
+function NH.Config.save(name)
+	name = NH_cfgSanitizeName(name or NH.Config.active or "default")
+	NH.Config.active = name
+	NH.Config.ensureDir()
+	local payload = NH.Config.build()
+	payload.name = name
+	local body = HttpService:JSONEncode(payload)
+	if type(writefile) ~= "function" then
+		return false, "executor has no writefile"
+	end
+	local path = NH_cfgPath(name)
+	local ok, err = pcall(writefile, path, body)
+	if not ok then
+		return false, tostring(err)
+	end
+	-- mirror default into legacy path for old loaders
+	if name == "default" then
+		pcall(writefile, CONFIG_FILE, body)
+	end
+	NH.Config.refreshList()
+	return true, path
+end
+
+function NH.Config.load(name)
+	name = NH_cfgSanitizeName(name or NH.Config.active or "default")
+	local path = NH_cfgPath(name)
+	local body
+	if type(readfile) ~= "function" then
+		return false, "executor has no readfile"
+	end
+	if type(isfile) == "function" and isfile(path) then
+		local ok, data = pcall(readfile, path)
+		if not ok then
+			return false, tostring(data)
+		end
+		body = data
+	elseif name == "legacy" or name == "default" then
+		if type(isfile) == "function" and isfile(CONFIG_FILE) then
+			local ok, data = pcall(readfile, CONFIG_FILE)
+			if not ok then
+				return false, tostring(data)
+			end
+			body = data
+		else
+			return false, "no file for " .. name
+		end
+	else
+		return false, "missing " .. path
+	end
+	local okJ, data = pcall(function()
+		return HttpService:JSONDecode(body)
+	end)
+	if not okJ or type(data) ~= "table" then
+		return false, "bad json"
+	end
+	local okA, applied = NH.Config.apply(data)
+	if not okA then
+		return false, applied
+	end
+	NH.Config.active = name
+	return true, applied
+end
+
+function NH.Config.delete(name)
+	name = NH_cfgSanitizeName(name)
+	if name == "default" then
+		return false, "cannot delete default"
+	end
+	local path = NH_cfgPath(name)
+	if type(delfile) == "function" and type(isfile) == "function" and isfile(path) then
+		local ok, err = pcall(delfile, path)
+		if not ok then
+			return false, tostring(err)
+		end
+		NH.Config.refreshList()
+		return true, path
+	end
+	return false, "cannot delete"
+end
+
+function NH.Config.exportString(name)
+	name = NH_cfgSanitizeName(name or NH.Config.active or "default")
+	local path = NH_cfgPath(name)
+	if type(readfile) == "function" and type(isfile) == "function" and isfile(path) then
+		local ok, body = pcall(readfile, path)
+		if ok then
+			return true, body
+		end
+	end
+	-- build live
+	local payload = NH.Config.build()
+	payload.name = name
+	return true, HttpService:JSONEncode(payload)
+end
+
+function NH.Config.importString(raw, name)
+	if type(raw) ~= "string" or #raw < 2 then
+		return false, "empty"
+	end
+	local okJ, data = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not okJ or type(data) ~= "table" then
+		return false, "bad json"
+	end
+	name = NH_cfgSanitizeName(name or data.name or "imported")
+	data.name = name
+	local okA, applied = NH.Config.apply(data)
+	if not okA then
+		return false, applied
+	end
+	NH.Config.active = name
+	-- persist
+	NH.Config.ensureDir()
+	if type(writefile) == "function" then
+		pcall(writefile, NH_cfgPath(name), HttpService:JSONEncode(data))
+	end
+	NH.Config.refreshList()
+	return true, applied
+end
 
 local GAME_IDS = {
 	[119925538689885] = "Steal or die",
@@ -17372,6 +17731,7 @@ local buildOK, buildErr = pcall(function()
 				select_(name)
 				if os.clock() - lastClick < 0.4 then
 					SelectedMode = name
+					NH.ActiveMode = name
 					pickDone:Fire()
 				end
 				lastClick = os.clock()
@@ -17393,6 +17753,7 @@ local buildOK, buildErr = pcall(function()
 				return
 			end
 			SelectedMode = selected
+			NH.ActiveMode = selected
 			pickDone:Fire()
 		end)
 
@@ -25084,51 +25445,152 @@ local buildOK, buildErr = pcall(function()
 
 	addSection(settingsPage, "config")
 
-	addButton(settingsPage, "Save Config", function()
-		local ok, err = pcall(function()
-			local data = HttpService:JSONEncode({
-				WalkSpeed = State.WalkSpeed,
-				JumpPower = State.JumpPower,
-				Fly = State.Fly,
-				ESP = { MaxDistance = State.ESP.MaxDistance },
-				SmoothTP = State.SmoothTP,
-				SmartApply = State.SmartApply,
-				Binds = {
-					Menu = Binds.Menu.Name,
-					Fly = Binds.Fly.Name,
-					Noclip = Binds.Noclip.Name,
-				},
-			})
-			writefile(CONFIG_FILE, data)
-		end)
-		notify("Config", ok and "saved to " .. CONFIG_FILE or ("failed: " .. tostring(err)),
+	local cfgNames = NH.Config.refreshList()
+	local cfgSelected = NH.Config.active or "default"
+	-- ensure selected is in list
+	do
+		local found = false
+		for _, n in ipairs(cfgNames) do
+			if n == cfgSelected then found = true break end
+		end
+		if not found then
+			cfgSelected = cfgNames[1] or "default"
+		end
+	end
+	local cfgDropIndex = 1
+	for i, n in ipairs(cfgNames) do
+		if n == cfgSelected then cfgDropIndex = i break end
+	end
+
+	local cfgNameBox
+	do
+		local card = makeCard(settingsPage, 44, "Config Name")
+		Create("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0, 15, 0, 0),
+			Size = UDim2.new(0, 110, 1, 0),
+			Font = Enum.Font.GothamMedium,
+			Text = "Config Name",
+			TextSize = 12,
+			TextColor3 = Theme.Text,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = card,
+		})
+		local holder = Create("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -12, 0.5, 0),
+			Size = UDim2.fromOffset(210, 28),
+			BackgroundColor3 = Theme.Background,
+			BorderSizePixel = 0,
+			Parent = card,
+		})
+		round(holder, 7)
+		stroke(holder, Theme.Stroke, 1, 0.4)
+		cfgNameBox = Create("TextBox", {
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Font = Enum.Font.GothamMedium,
+			Text = cfgSelected,
+			PlaceholderText = "name this config...",
+			PlaceholderColor3 = Theme.TextMute,
+			TextSize = 12,
+			TextColor3 = Theme.AccentGlow,
+			ClearTextOnFocus = false,
+			Parent = holder,
+		})
+		Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = cfgNameBox })
+	end
+
+	local cfgDropdown = addDropdown(settingsPage, "Saved Configs", cfgNames, cfgDropIndex, function(name)
+		cfgSelected = name
+		if cfgNameBox then
+			cfgNameBox.Text = name
+		end
+		NH.Config.active = name
+	end)
+
+	local function cfgRefreshDropdown()
+		local names = NH.Config.refreshList()
+		cfgNames = names
+		-- dropdown is static; rebuild label + notify. full option rebuild is limited, so we keep names for save/load and update button text
+		if cfgDropdown and cfgDropdown.Set then
+			-- not all dropdowns expose Set; safe no-op
+		end
+		notify("Config", #names .. " saved · active: " .. tostring(NH.Config.active), Theme.Accent)
+		return names
+	end
+
+	addButton(settingsPage, "Save As (uses name box)", function()
+		local name = (cfgNameBox and cfgNameBox.Text) or cfgSelected or "default"
+		local ok, path = NH.Config.save(name)
+		cfgSelected = NH.Config.active
+		if cfgNameBox then cfgNameBox.Text = cfgSelected end
+		cfgRefreshDropdown()
+		notify("Config", ok and ("saved as " .. cfgSelected) or ("save failed: " .. tostring(path)),
 			ok and Theme.Good or Theme.Warn)
 	end)
 
-	addButton(settingsPage, "Load Config", function()
-		local ok, err = pcall(function()
-			if not (readfile and isfile and isfile(CONFIG_FILE)) then
-				return error("no saved config")
-			end
-			local data = HttpService:JSONDecode(readfile(CONFIG_FILE))
-			State.WalkSpeed.Value = data.WalkSpeed.Value
-			State.JumpPower.Value = data.JumpPower.Value
-			State.Fly.Value = data.Fly.Value
-			if data.ESP then
-				State.ESP.MaxDistance = data.ESP.MaxDistance
-			end
-			State.SmoothTP = data.SmoothTP == true
-			State.SmartApply = data.SmartApply ~= false
-			for name, keyName in pairs(data.Binds or {}) do
-				local key = Enum.KeyCode[keyName]
-				if key then
-					Binds[name] = key
-				end
-			end
-		end)
-		notify("Config", ok and "loaded" or ("failed: " .. tostring(err)),
-			ok and Theme.Good or Theme.Warn)
+	addButton(settingsPage, "Load Selected", function()
+		local name = cfgSelected or (cfgNameBox and cfgNameBox.Text) or "default"
+		local ok, applied = NH.Config.load(name)
+		if ok then
+			cfgSelected = NH.Config.active
+			if cfgNameBox then cfgNameBox.Text = cfgSelected end
+			notify("Config", ("loaded %s · %d fields applied"):format(cfgSelected, tonumber(applied) or 0), Theme.Good)
+		else
+			notify("Config", "load failed: " .. tostring(applied), Theme.Warn)
+		end
 	end)
+
+	addButton(settingsPage, "Delete Selected", function()
+		local name = cfgSelected or "default"
+		local ok, err = NH.Config.delete(name)
+		cfgRefreshDropdown()
+		notify("Config", ok and ("deleted " .. name) or tostring(err), ok and Theme.Warn or Theme.Danger)
+	end)
+
+	addButton(settingsPage, "Export Selected → Clipboard", function()
+		local name = cfgSelected or "default"
+		local ok, body = NH.Config.exportString(name)
+		if not ok then
+			notify("Config", "export failed: " .. tostring(body), Theme.Warn)
+			return
+		end
+		local copied = false
+		if type(setclipboard) == "function" then
+			copied = pcall(setclipboard, body)
+		elseif type(toclipboard) == "function" then
+			copied = pcall(toclipboard, body)
+		end
+		notify("Config", copied and ("exported " .. name .. " (" .. math.floor(#body / 1024) .. " KB)") or "clipboard failed — body built but not copied",
+			copied and Theme.Good or Theme.Warn)
+	end)
+
+	addButton(settingsPage, "Import Clipboard (JSON)", function()
+		local raw
+		if type(getclipboard) == "function" then
+			local ok, v = pcall(getclipboard)
+			if ok then raw = v end
+		end
+		if type(raw) ~= "string" or #raw < 2 then
+			notify("Config", "clipboard empty or unreadable", Theme.Warn)
+			return
+		end
+		local name = (cfgNameBox and cfgNameBox.Text ~= "" and cfgNameBox.Text) or "imported"
+		local ok, applied = NH.Config.importString(raw, name)
+		if ok then
+			cfgSelected = NH.Config.active
+			if cfgNameBox then cfgNameBox.Text = cfgSelected end
+			cfgRefreshDropdown()
+			notify("Config", ("imported as %s · %d fields"):format(cfgSelected, tonumber(applied) or 0), Theme.Good)
+		else
+			notify("Config", "import failed: " .. tostring(applied), Theme.Warn)
+		end
+	end)
+
+	addParagraph(settingsPage,
+		"Configs are full snapshots of State + keybinds + Precise Basketball toggles. " ..
+		"Load only applies matching fields (no ghost keys). Share via Export → Clipboard.")
 
 	addSection(settingsPage, "stealth")
 	addDropdown(settingsPage, "Remote Hook Mode", { "Function (stealthier)", "Metamethod (old)", "Off" }, 1, function(name)
