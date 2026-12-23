@@ -8078,7 +8078,9 @@ end
 NH.PB.PathNames = { "MobileInput", "VirtualInputManager", "firesignal" }
 NH.PB.MoveWords = { "cross", "hesi", "boost", "spin", "snatch", "escape", "misdirection", "momentum", "switch", "tween",
 	"between", "walkback", "btb", "stepback", "pumpfake", "rhythm", "behind", "dribble", "crossover", "hesitation",
-	"euro", "sizeup", "size-up", "behindtheback", "halfspin", "quickbtb", "forwardcross", "sprint" }
+	"euro", "sizeup", "size-up", "behindtheback", "halfspin", "quickbtb", "forwardcross", "sprint", "forwardbtb",
+	"backhesi", "snatchback", "gatherback", "postspin", "standingspin", "spingather", "escapecrossover", "speedboost",
+	"runningcross", "standingcross", "walkbackcross" }
 
 function NH.PB.isMoveName(n)
 	n = string.lower(tostring(n))
@@ -8794,24 +8796,28 @@ function NH.PB.pressCombo(combo)
 				done()
 				return
 			end
-			-- ONE clean path: MobileInput holds keys like the on-screen buttons (best match to the game)
+			--[[ MobileInput (dump):
+				MobilePress sets an internal down-flag + fires InputBegan listeners.
+				Press is ignored if the key is already down.
+				RightStickDribble / MobileControls: Press → delay(0.03) → Release.
+				Combos must be sequential taps, not held chords. ]]
 			local anyOk = false
-			if MI and type(MI.MobilePress) == "function" then
-				for i, code in ipairs(codes) do
-					if pcall(MI.MobilePress, code) then
-						anyOk = true
-					end
-					if i < #codes then
-						task.wait(0.05)
-					end
-				end
-				task.wait(0.06)
+			if MI and type(MI.MobilePress) == "function" and type(MI.MobileRelease) == "function" then
 				for _, code in ipairs(codes) do
+					pcall(MI.MobileRelease, code) -- clear stuck downs so Press is not swallowed
+				end
+				task.wait(0.01)
+				for i, code in ipairs(codes) do
+					local ok = pcall(MI.MobilePress, code)
+					anyOk = anyOk or ok
+					task.wait(0.03)
 					pcall(MI.MobileRelease, code)
+					if i < #codes then
+						task.wait(0.04) -- join window between taps (ZX, CZ, …)
+					end
 				end
 				PB._path = 1
 			else
-				-- fallback: VirtualInputManager, one path only (no triple-fire)
 				for i, code in ipairs(codes) do
 					if PB.pressOne(2, code) then
 						anyOk = true
@@ -9111,6 +9117,7 @@ end
 -- true only when the game clearly says you have no ball: the player's HasBall attribute is not true AND the module flag
 -- is readable and false. An unreadable module never blocks.
 function NH.PB.noBall()
+	-- dump: MobileControls / RightStickDribble gate on LocalPlayer:GetAttribute("HasBall") == true only
 	if LocalPlayer:GetAttribute("HasBall") == true then
 		return false
 	end
@@ -9118,7 +9125,6 @@ function NH.PB.noBall()
 	if char and char:GetAttribute("HasBall") == true then
 		return false
 	end
-	-- the ball is welded to your hand through the character's MainMotor while you hold it
 	local mm = char and char:FindFirstChild("MainMotor", true)
 	if mm and mm:IsA("Motor6D") and mm.Part1 then
 		return false
@@ -9130,8 +9136,8 @@ function NH.PB.noBall()
 			return not v
 		end
 	end
-	-- unknown: do not block dribble
-	return false
+	-- attribute false and no weld: treat as no ball
+	return LocalPlayer:GetAttribute("HasBall") ~= true
 end
 
 function NH.PB.hasBall()
@@ -25601,6 +25607,8 @@ local buildOK, buildErr = pcall(function()
 		NH.Hook.mode = m
 		notify("Remote Hook", NH.Hook.state ~= nil and "a hook is already installed this session, so the new mode applies after you reload the hub" or ("mode set to " .. m), Theme.Accent)
 	end)
+	addParagraph(settingsPage,
+		"This place runs Adonis (ACLI). Prefer Function hook or Off — Metamethod hooks are easier for client integrity scanners to notice. Dribble moves go through MobileInput, the same path as the game’s mobile buttons.")
 	addButton(settingsPage, "Remote Hook Status", function()
 		notify("Remote Hook", ("mode %s   installed %s   %s"):format(NH.Hook.mode, tostring(NH.Hook.state), NH.Hook.why), Theme.Accent)
 	end)
