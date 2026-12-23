@@ -7690,7 +7690,8 @@ end
 -- so path 1 feeds that directly; path 2 is a real key event; path 3 fires the raw UserInputService signal.
 NH.PB.PathNames = { "MobileInput", "VirtualInputManager", "firesignal" }
 NH.PB.MoveWords = { "cross", "hesi", "boost", "spin", "snatch", "escape", "misdirection", "momentum", "switch", "tween",
-	"between", "walkback", "btb", "stepback", "pumpfake", "rhythm", "behind" }
+	"between", "walkback", "btb", "stepback", "pumpfake", "rhythm", "behind", "dribble", "crossover", "hesitation",
+	"euro", "sizeup", "size-up", "behindtheback", "halfspin", "quickbtb", "forwardcross", "sprint" }
 
 function NH.PB.isMoveName(n)
 	n = string.lower(tostring(n))
@@ -7727,13 +7728,11 @@ function NH.PB.watchAnimator()
 	end)
 end
 
-function NH.PB.press(code)
-	local PB = NH.PB
-	local path = PB._path
+function NH.PB.pressOne(path, code)
 	if path == 1 then
-		local MI = PB.load("Modules", "MobileInput")
+		local MI = NH.PB.load("Modules", "MobileInput")
 		if MI and type(MI.MobilePress) == "function" and pcall(MI.MobilePress, code) then
-			task.delay(0.03, function()
+			task.delay(0.04, function()
 				pcall(MI.MobileRelease, code)
 			end)
 			return true
@@ -7743,7 +7742,7 @@ function NH.PB.press(code)
 		return (pcall(function()
 			local vim = game:GetService("VirtualInputManager")
 			vim:SendKeyEvent(true, code, false, game)
-			task.delay(0.03, function()
+			task.delay(0.04, function()
 				pcall(vim.SendKeyEvent, vim, false, code, false, game)
 			end)
 		end))
@@ -7751,14 +7750,42 @@ function NH.PB.press(code)
 	if type(firesignal) ~= "function" then
 		return false
 	end
+	local uit = NH.PB.inputTypeFor and NH.PB.inputTypeFor(code) or Enum.UserInputType.Keyboard
 	local function fake(state)
-		return { Position = Vector3.new(), Delta = Vector3.new(), KeyCode = code, UserInputType = Enum.UserInputType.Keyboard, UserInputState = state }
+		return {
+			Position = Vector3.new(),
+			Delta = Vector3.new(),
+			KeyCode = code,
+			UserInputType = uit,
+			UserInputState = state,
+		}
 	end
 	local ok = pcall(firesignal, UserInputService.InputBegan, fake(Enum.UserInputState.Begin), false)
-	task.delay(0.03, function()
+	task.delay(0.04, function()
 		pcall(firesignal, UserInputService.InputEnded, fake(Enum.UserInputState.End), false)
 	end)
 	return ok
+end
+
+function NH.PB.press(code)
+	local PB = NH.PB
+	-- preferred path first, then the other two so one dead path does not kill the whole move
+	local order = { PB._path or 1, 1, 2, 3 }
+	local tried = {}
+	for _, p in ipairs(order) do
+		if not tried[p] then
+			tried[p] = true
+			if p == 3 and type(firesignal) ~= "function" then
+				-- skip
+			elseif PB.pressOne(p, code) then
+				if p ~= PB._path then
+					PB._path = p
+				end
+				return true
+			end
+		end
+	end
+	return false
 end
 
 function NH.PB.nextPath(why)
@@ -7767,7 +7794,7 @@ function NH.PB.nextPath(why)
 		PB._path = PB._path % 3 + 1
 	until PB._path ~= 3 or type(firesignal) == "function"
 	PB._miss = 0
-	notify("Auto Dribble", ("%s - switching the input path to %s"):format(why, PB.PathNames[PB._path]), Theme.Warn)
+	notify("Auto Dribble", ("%s — path → %s"):format(why, PB.PathNames[PB._path] or "?"), Theme.Warn)
 end
 
 NH.PB.CombosByStyle = {
@@ -8335,35 +8362,64 @@ end
 
 function NH.PB.pressCombo(combo)
 	local PB = NH.PB
-	if PB._comboBusy then
+	if type(combo) ~= "string" or #combo == 0 then
 		return
 	end
+	combo = string.upper(combo)
+	-- hard unstick: if a previous combo never cleared, force it
+	if PB._comboBusy then
+		if os.clock() - (PB._comboBusyAt or 0) < 1.4 then
+			return
+		end
+		PB._comboBusy = false
+	end
 	PB._comboBusy = true
+	PB._comboBusyAt = os.clock()
 	task.spawn(function()
+		local finished = false
+		local function done()
+			if finished then
+				return
+			end
+			finished = true
+			PB._comboBusy = false
+		end
+		-- safety unlock no matter what
+		task.delay(1.35, done)
 		pcall(function()
 			local OB = PB.player("OnBallMovement")
 			local t0 = os.clock()
 			local sentOk = true
+			local anyOk = false
 			for i = 1, #combo do
-				local code = Enum.KeyCode[combo:sub(i, i)]
-				if code and not PB.press(code) then
+				local letter = combo:sub(i, i)
+				local code = Enum.KeyCode[letter]
+				if not code then
 					sentOk = false
+				else
+					local ok = PB.press(code)
+					anyOk = anyOk or ok
+					if not ok then
+						sentOk = false
+					end
 				end
 				if i < #combo then
-					task.wait(0.035)
+					task.wait(0.045) -- game window for joining keys is ~0.15s; stay inside it
 				end
 			end
 			PB.Sent += 1
 			PB.LastCombo = combo
-			if not sentOk then
-				PB.nextPath("the key could not be sent")
+			if not anyOk then
+				PB.nextPath("no input path accepted the key")
+				done()
 				return
 			end
-			-- the game fires the combo 0.15s after the last key; then it should start a dribble animation
+			-- wait for animation / IsDribbling, but do not block forever
 			local reacted = false
-			while os.clock() - t0 < 0.6 do
-				task.wait(0.02)
-				if PB._moveSeen >= t0 then
+			local deadline = os.clock() + 0.55
+			while os.clock() < deadline do
+				task.wait(0.025)
+				if (PB._moveSeen or 0) >= t0 - 0.05 then
 					reacted = true
 					break
 				end
@@ -8375,22 +8431,22 @@ function NH.PB.pressCombo(combo)
 					end
 				end
 			end
-			if reacted and PB._sbPending and combo == PB._sbCombo and os.clock() - PB._sbAt < 2 then
-				PB._sbGo = os.clock() -- the step-back started: Auto Shoot may now line up the shot off it
+			if reacted and PB._sbPending and combo == PB._sbCombo and os.clock() - (PB._sbAt or 0) < 2 then
+				PB._sbGo = os.clock()
 			end
 			PB._sbPending = false
 			if reacted then
 				PB.Reacted += 1
 				PB._miss = 0
 			else
-				PB._miss += 1
-				if PB._miss >= 12 then
-					PB.nextPath("12 combos in a row got no reaction")
+				PB._miss = (PB._miss or 0) + 1
+				if PB._miss >= 8 then
+					PB.nextPath("8 combos with no reaction")
 				end
 			end
 		end)
-		task.wait(0.03)
-		PB._comboBusy = false
+		task.wait(0.05)
+		done()
 	end)
 end
 
@@ -8450,43 +8506,44 @@ function NH.PB.canDribble()
 		return false
 	end
 	local OB = PB.player("OnBallMovement")
-	if not OB then
-		PB._why = "OnBallMovement module not found"
-		return false
-	end
+	-- module missing: still allow key spam; game may load it late
 	if PB.noBall() then
-		PB._why = "game says you do not have the ball (HasBall attribute is not true and OnBallMovement.HasBall is false)"
+		PB._why = "no ball (HasBall / OnBallMovement)"
 		return false
 	end
-	for _, a in ipairs({ "BumpLocked", "BumpSlowed" }) do
-		if char:GetAttribute(a) then
-			PB._why = "locked by " .. a
-			return false
-		end
+	if char:GetAttribute("BumpLocked") then
+		PB._why = "BumpLocked"
+		return false
 	end
+	-- BumpSlowed used to hard-stop moves; allow dribbles through light slow
 	if LocalPlayer:GetAttribute("OneVOneResetting") then
 		PB._why = "1v1 resetting"
 		return false
 	end
 	local phase = LocalPlayer:GetAttribute("FullCourtPhase")
-	if phase ~= nil and phase ~= "LIVE_PLAY" then
-		PB._why = "phase " .. tostring(phase)
-		return false
+	if type(phase) == "string" and phase ~= "" and phase ~= "LIVE_PLAY" and phase ~= "Live" and phase ~= "InPlay" then
+		-- only hard-block clear non-play phases
+		if phase == "PREGAME" or phase == "HALFTIME" or phase == "END" or phase == "TIMEOUT" or phase == "OUT_OF_BOUNDS" then
+			PB._why = "phase " .. phase
+			return false
+		end
 	end
-	for _, fn in ipairs({ "IsPosting", "IsEurostepActive" }) do
-		if type(OB[fn]) == "function" then
-			local ok, v = pcall(OB[fn])
-			if ok and v then
-				PB._why = fn .. " is true"
-				return false
+	if OB then
+		for _, fn in ipairs({ "IsPosting", "IsEurostepActive" }) do
+			if type(OB[fn]) == "function" then
+				local ok, v = pcall(OB[fn])
+				if ok and v then
+					PB._why = fn
+					return false
+				end
 			end
 		end
 	end
 	local Stam = PB.player("StaminaController")
 	if Stam and type(Stam.GetStamina) == "function" then
 		local ok, v = pcall(Stam.GetStamina)
-		if ok and type(v) == "number" and v < PB.StaminaFloor then
-			PB._why = "stamina " .. tostring(v) .. " under floor " .. tostring(PB.StaminaFloor)
+		if ok and type(v) == "number" and v < (PB.StaminaFloor or 0) then
+			PB._why = "stamina low"
 			return false
 		end
 	end
@@ -8643,8 +8700,11 @@ function NH.PB.noBall()
 	if LocalPlayer:GetAttribute("HasBall") == true then
 		return false
 	end
-	-- the ball is welded to your hand through the character's MainMotor while you hold it
 	local char = LocalPlayer.Character
+	if char and char:GetAttribute("HasBall") == true then
+		return false
+	end
+	-- the ball is welded to your hand through the character's MainMotor while you hold it
 	local mm = char and char:FindFirstChild("MainMotor", true)
 	if mm and mm:IsA("Motor6D") and mm.Part1 then
 		return false
@@ -8652,13 +8712,24 @@ function NH.PB.noBall()
 	local OB = NH.PB.player("OnBallMovement")
 	if OB and type(OB.HasBall) == "function" then
 		local ok, v = pcall(OB.HasBall)
-		return ok and not v
+		if ok then
+			return not v
+		end
 	end
+	-- unknown: do not block dribble
 	return false
 end
 
 function NH.PB.hasBall()
 	if LocalPlayer:GetAttribute("HasBall") == true then
+		return true
+	end
+	local char = LocalPlayer.Character
+	if char and char:GetAttribute("HasBall") == true then
+		return true
+	end
+	local mm = char and char:FindFirstChild("MainMotor", true)
+	if mm and mm:IsA("Motor6D") and mm.Part1 then
 		return true
 	end
 	local OB = NH.PB.player("OnBallMovement")
@@ -9196,12 +9267,16 @@ function NH.PB.dribbleStep()
 		return -- a shot is being taken, no moves and no steering
 	end
 	local now = os.clock()
+	-- unstick a dead combo lock every step
+	if PB._comboBusy and now - (PB._comboBusyAt or 0) > 1.5 then
+		PB._comboBusy = false
+	end
 	PB.watchAnimator()
 	if not PB.canDribble() then
 		PB._steer, PB._queue = nil, nil
 		PB.rushShift(false)
 		PB.State = "paused: " .. tostring(PB._why)
-		if now - (PB._whyAt or 0) > 4 and PB._why ~= PB._whyLast then
+		if now - (PB._whyAt or 0) > 5 and PB._why ~= PB._whyLast then
 			PB._whyAt, PB._whyLast = now, PB._why
 			notify("Auto Dribble paused", tostring(PB._why), Theme.Warn)
 		end
