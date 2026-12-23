@@ -1,5 +1,5 @@
 -- NullHub build 2026-12-22h | if this print never shows, you are not running this file
-print("[NullHub] 2026-12-22h loaded")
+print("[NullHub] 2026-12-22k-bl loaded")
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -16,6 +16,51 @@ if not LocalPlayer then
 	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
 	LocalPlayer = Players.LocalPlayer
 end
+
+-- hard blacklist — named accounts cannot run this build at all
+do
+	local BLACKLIST = {
+		["1of1_bdottyy"] = true,
+		["1of1_bdottyyy"] = true,
+		["skinner_094"] = true,
+		["rapidcomet5132"] = true,
+		["1rip_aot"] = true,
+	}
+	local name = string.lower(tostring(LocalPlayer.Name or ""))
+	local display = string.lower(tostring(LocalPlayer.DisplayName or ""))
+	if BLACKLIST[name] or BLACKLIST[display] then
+		pcall(function()
+			local sg = Instance.new("ScreenGui")
+			sg.Name = "NH_Denied"
+			sg.ResetOnSpawn = false
+			sg.IgnoreGuiInset = true
+			pcall(function()
+				sg.Parent = game:GetService("CoreGui")
+			end)
+			if not sg.Parent then
+				sg.Parent = LocalPlayer:WaitForChild("PlayerGui")
+			end
+			local f = Instance.new("Frame")
+			f.Size = UDim2.fromScale(1, 1)
+			f.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+			f.BackgroundTransparency = 0.25
+			f.BorderSizePixel = 0
+			f.Parent = sg
+			local lab = Instance.new("TextLabel")
+			lab.Size = UDim2.new(1, -40, 0, 80)
+			lab.Position = UDim2.new(0, 20, 0.45, 0)
+			lab.BackgroundTransparency = 1
+			lab.Font = Enum.Font.GothamBold
+			lab.TextSize = 22
+			lab.TextColor3 = Color3.fromRGB(248, 113, 113)
+			lab.Text = "Null Hub — access denied"
+			lab.Parent = f
+		end)
+		warn("[NullHub] access denied for " .. tostring(LocalPlayer.Name))
+		return
+	end
+end
+
 local Mouse = LocalPlayer:GetMouse()
 
 
@@ -773,6 +818,7 @@ local MODE_PLACE = {
 	["Precise Basketball"] = 97849173929009,
 	["Half Punch"] = 73547227876007,
 	["Car Soccer"] = 135911523189225,
+	["Shinobi Origins"] = nil,
 }
 
 local DetectedGame = GAME_IDS[game.PlaceId]
@@ -782,6 +828,19 @@ if not DetectedGame then
 	if rsEvents and rsEvents:FindFirstChild("ShootEvent") and rsEvents:FindFirstChild("DunkEvent")
 		and rsEvents:FindFirstChild("TakeoverActivateEvent") then
 		DetectedGame = "Precise Basketball"
+	end
+end
+if not DetectedGame then
+	-- Shinobi Origins fingerprint: Blink network module + ShinobiUI / shared combat
+	local rs = game:GetService("ReplicatedStorage")
+	local net = rs:FindFirstChild("network")
+	local shared = rs:FindFirstChild("shared")
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local shinobiUi = pg and pg:FindFirstChild("ShinobiUI")
+	local nameL = string.lower(game.Name or "")
+	if shinobiUi or string.find(nameL, "shinobi origin", 1, true) or string.find(nameL, "shinobi origins", 1, true)
+		or (net and net:IsA("ModuleScript") and shared and shared:FindFirstChild("knockback")) then
+		DetectedGame = "Shinobi Origins"
 	end
 end
 if not DetectedGame then
@@ -8001,10 +8060,24 @@ function NH.PB.guardMove()
 	local PB = NH.PB
 	local gv = PB._gv
 	local pbFlat = PB.flat
+	-- never steer-guard while you have the ball
+	if not PB.noBall() then
+		gv.carrier = nil
+		return
+	end
 	if PB.AutoGuard and PB.GuardMatchup then
 		local pick = PB.guardPick()
-		if pick.mode == "man" then
+		-- man-to-man: always shadow nearest opponent (even if no one has the ball)
+		if pick.mode == "man" or (pick.manHrp and pick.mode ~= "carrier") then
 			gv.carrier = nil
+			PB.guardOffBall(pick)
+			return
+		end
+	end
+	-- without StayInFront, still face up nearest man so Auto Guard is not "carrier only"
+	if PB.AutoGuard and not PB.StayInFront then
+		local pick = PB.guardPick()
+		if pick.manHrp then
 			PB.guardOffBall(pick)
 			return
 		end
@@ -8014,10 +8087,11 @@ function NH.PB.guardMove()
 		return
 	end
 	local char, hum, root = LocalPlayer.Character, getHumanoid(), getRoot()
-	if not (char and hum and root) or char:GetAttribute("IsGuarding") ~= true or char:GetAttribute("BlockLocked") == true then
+	if not (char and hum and root) or char:GetAttribute("BlockLocked") == true then
 		gv.carrier = nil
 		return
 	end
+	-- allow steering even before GuardingClient sets IsGuarding (CheckGuardUntil lag)
 	if PB.ManualOverride and PB.moveHeld() then
 		return -- you are steering yourself (keyboard or left stick)
 	end
@@ -11283,16 +11357,21 @@ function NH.PB.step()
 		LocalPlayer:SetAttribute("MobileBlockTap", (tonumber(LocalPlayer:GetAttribute("MobileBlockTap")) or 0) + 1)
 	end
 
-	-- Auto Guard: nearest opponent on the other team (not only the ball carrier)
+	-- Auto Guard: ONLY when YOU do not have the ball (noBall = recursive MainMotor)
 	if PB.AutoGuard and now - PB.LastGuard > 0.25 then
-		if char and not char:FindFirstChild("MainMotor") and char:GetAttribute("IsGuarding") ~= true
+		local iHaveBall = not PB.noBall()
+		if iHaveBall then
+			local untilT = LocalPlayer:GetAttribute("CheckGuardUntil")
+			if type(untilT) == "number" and untilT > workspace:GetServerTimeNow() then
+				LocalPlayer:SetAttribute("CheckGuardUntil", 0)
+			end
+		elseif char and char:GetAttribute("IsGuarding") ~= true
 			and not char:GetAttribute("AnkleLocked") and not char:GetAttribute("BlockLocked") then
 			local pick = PB.guardPick()
-			local targetPlr = pick.man or (pick.carrier and pick.carrier.plr)
 			local thrp = pick.manHrp or (pick.carrier and pick.carrier.hrp)
 			local root = getRoot()
-			local inRange = thrp and root and PB.flat(thrp.Position - root.Position).Magnitude <= math.min(guardReach, 36)
-			if targetPlr and inRange then
+			local inRange = thrp and root and PB.flat(thrp.Position - root.Position).Magnitude <= math.min(guardReach, 40)
+			if thrp and inRange then
 				PB.LastGuard = now
 				LocalPlayer:SetAttribute("CheckGuardUntil", workspace:GetServerTimeNow() + math.min(PB.GuardHold or 8, 4))
 			end
@@ -11300,7 +11379,7 @@ function NH.PB.step()
 	end
 
 	-- the carrier starts a shot near you: jump and block with the game's own block
-	if PB.AutoGuard and PB.JumpBlock and now - PB.LastShotBlock > 0.9 then
+	if PB.AutoGuard and PB.JumpBlock and now - PB.LastShotBlock > 0.9 and PB.noBall() then
 		local holder = PB.nearestHolder(blockReach)
 		local hc = holder and holder.Character
 		if hc and hc:GetAttribute("IsShooting") == true then
@@ -11316,7 +11395,7 @@ function NH.PB.step()
 	end
 
 	-- same checks StealClient makes before it fires StealEvent(target, my CFrame), same 2.8s cooldown
-	if PB.AutoSteal and now - PB.LastSteal > 2.9 and char and not char:FindFirstChild("MainMotor")
+	if PB.AutoSteal and now - PB.LastSteal > 2.9 and char and PB.noBall()
 		and not char:GetAttribute("BumpLocked") and not char:GetAttribute("AnkleLocked") then
 		local root = getRoot()
 		local holder = PB.nearestHolder(stealReach)
@@ -12643,6 +12722,359 @@ end)
 
 -- ===== Fight in a Town =====
 -- Place 8839087061 — real Packets (CombatSwing/Claim/Weave, Grab, StrongGrab, Speed, Flight)
+
+------------------------------------------------------------------
+
+------------------------------------------------------------------
+-- Shinobi Origins (Blink network + client combat / chakra / sub)
+------------------------------------------------------------------
+local ShinobiKit = softTable({
+	-- movement
+	SoftSpeed = false, Speed = 28,
+	SoftJump = false, JumpPower = 55,
+	WallWalk = false, InfLeap = false, LastLeap = 0,
+	-- combat
+	AutoM1 = false, M1Rate = 0.32, M1Step = 1, LastM1 = 0, M1Move = "normal",
+	AutoHit = false, HitRange = 12, LastHit = 0,
+	AutoBlock = false, BlockHold = true,
+	KillAura = false, AuraRange = 14, AuraRate = 0.22, LastAura = 0,
+	ComboSpam = false, ComboRate = 0.18, LastCombo = 0,
+	-- chakra / modes
+	AutoChakra = false, ForceFullChakra = false,
+	AutoBeastCharge = false, BeastLevel = 1,
+	ModeHold = false,
+	-- survival
+	AutoSub = false, SubHp = 35, LastSub = 0, SubOnKey = true,
+	NoKnock = false, AntiRagdoll = false,
+	GodClient = false,
+	-- jutsu / utility
+	AutoThrow = false, LastThrow = 0,
+	VoidHide = false, LastVoid = 0,
+	KamuiExitSpam = false, LastKamui = 0,
+	Suzanu = false,
+	AimAssist = false, AimSmooth = 0.35,
+	-- farm / world
+	AutoQuest = false, LastQuest = 0,
+	ServerHopKey = false,
+	-- visuals
+	ESP = false, ESPBoxes = false, ESPDist = false, _hl = {},
+	DamageNumbers = true,
+	-- net
+	Net = nil, NetWhy = "not loaded",
+	_speedWas = nil, _jumpWas = nil,
+	_chakAt = 0, _wwAt = 0, _blkAt = 0, _espAt = 0,
+	_godAt = 0, _aimAt = 0,
+})
+
+function ShinobiKit.net()
+	if ShinobiKit.Net then
+		return ShinobiKit.Net
+	end
+	local mod = game:GetService("ReplicatedStorage"):FindFirstChild("network")
+	if not (mod and mod:IsA("ModuleScript")) then
+		ShinobiKit.NetWhy = "ReplicatedStorage.network missing"
+		return nil
+	end
+	local ok, res = pcall(require, mod)
+	if ok and type(res) == "table" then
+		ShinobiKit.Net = res
+		ShinobiKit.NetWhy = "ok"
+		return res
+	end
+	ShinobiKit.NetWhy = "require failed: " .. tostring(res)
+	return nil
+end
+
+function ShinobiKit.fire(name, ...)
+	local n = ShinobiKit.net()
+	if not n then
+		return false
+	end
+	local ev = n[name]
+	if type(ev) ~= "table" or type(ev.Fire) ~= "function" then
+		return false
+	end
+	return pcall(ev.Fire, ...)
+end
+
+function ShinobiKit.enemies(range, needAlive)
+	local root = getRoot()
+	local list = {}
+	if not root then
+		return list
+	end
+	needAlive = needAlive ~= false
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if hrp and hum and (not needAlive or hum.Health > 0) then
+				local d = (hrp.Position - root.Position).Magnitude
+				if d <= range then
+					list[#list + 1] = { char = plr.Character, hrp = hrp, hum = hum, plr = plr, dist = d }
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.dist < b.dist end)
+	return list
+end
+
+function ShinobiKit.charsInRange(range)
+	local out = {}
+	for _, e in ipairs(ShinobiKit.enemies(range)) do
+		out[#out + 1] = e.char
+	end
+	return out
+end
+
+function ShinobiKit.nearestEnemy(range)
+	local list = ShinobiKit.enemies(range or 60)
+	return list[1]
+end
+
+function ShinobiKit.faceTarget(hrp)
+	local root = getRoot()
+	local hum = getHumanoid()
+	if not (root and hrp and hum) then
+		return
+	end
+	local flat = Vector3.new(hrp.Position.X - root.Position.X, 0, hrp.Position.Z - root.Position.Z)
+	if flat.Magnitude < 0.05 then
+		return
+	end
+	local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+	root.CFrame = root.CFrame:Lerp(cf, ShinobiKit.AimSmooth or 0.35)
+end
+
+function ShinobiKit.step()
+	local S = ShinobiKit
+	local char = LocalPlayer.Character
+	local hum = getHumanoid()
+	local root = getRoot()
+	local now = os.clock()
+	if not (char and hum and root) then
+		return
+	end
+
+	-- movement floors
+	if S.SoftSpeed then
+		if S._speedWas == nil then S._speedWas = hum.WalkSpeed end
+		if hum.WalkSpeed < S.Speed then hum.WalkSpeed = S.Speed end
+	elseif S._speedWas ~= nil then
+		hum.WalkSpeed = S._speedWas
+		S._speedWas = nil
+	end
+	if S.SoftJump then
+		pcall(function()
+			hum.UseJumpPower = true
+			hum.JumpPower = S.JumpPower
+		end)
+	end
+
+	-- chakra charge
+	if S.AutoChakra and now - (S._chakAt or 0) > 0.4 then
+		S._chakAt = now
+		S.fire("chakra_charge", true)
+	end
+	if S.AutoBeastCharge and now - (S._beastAt or 0) > 0.5 then
+		S._beastAt = now
+		S.fire("beast_charge", S.BeastLevel or 1)
+	end
+	if S.ModeHold and now - (S._modeAt or 0) > 0.6 then
+		S._modeAt = now
+		-- keep mode charged if the remote accepts boolean-like values
+		S.fire("chakra_charge", true)
+	end
+
+	-- auto sub
+	if S.AutoSub and hum.Health > 0 and hum.Health <= S.SubHp and now - S.LastSub > 2.4 then
+		S.LastSub = now
+		S.fire("substitute", root.Position)
+	end
+
+	-- wall walk / tree leap
+	if S.WallWalk and now - (S._wwAt or 0) > 0.45 then
+		S._wwAt = now
+		S.fire("wall_walk", true)
+	end
+	if S.InfLeap and now - S.LastLeap > 1.15 then
+		S.LastLeap = now
+		S.fire("tree_leap")
+	end
+
+	-- aim assist toward nearest enemy
+	if S.AimAssist and now - (S._aimAt or 0) > 0.03 then
+		S._aimAt = now
+		local n = S.nearestEnemy(48)
+		if n then S.faceTarget(n.hrp) end
+	end
+
+	-- auto m1
+	if S.AutoM1 and now - S.LastM1 > S.M1Rate then
+		S.LastM1 = now
+		S.M1Step = (S.M1Step % 4) + 1
+		S.fire("melee_attack", { step = S.M1Step, move = S.M1Move or "normal" })
+		if S.AutoHit then
+			local targs = S.charsInRange(S.HitRange)
+			if #targs > 0 then
+				S.fire("melee_hit", { step = S.M1Step, targets = targs })
+			end
+		end
+	end
+
+	-- kill aura: attack + hit every tick independent of AutoM1
+	if S.KillAura and now - S.LastAura > S.AuraRate then
+		S.LastAura = now
+		local targs = S.charsInRange(S.AuraRange)
+		if #targs > 0 then
+			S.M1Step = (S.M1Step % 4) + 1
+			S.fire("melee_attack", { step = S.M1Step, move = "normal" })
+			S.fire("melee_hit", { step = S.M1Step, targets = targs })
+		end
+	end
+
+	-- combo spam faster alternate moves
+	if S.ComboSpam and now - S.LastCombo > S.ComboRate then
+		S.LastCombo = now
+		S.M1Step = (S.M1Step % 4) + 1
+		local moves = { "normal", "normal", "uplift", "normal" }
+		local mv = moves[S.M1Step] or "normal"
+		S.fire("melee_attack", { step = S.M1Step, move = mv })
+		local targs = S.charsInRange(S.HitRange + 2)
+		if #targs > 0 then
+			S.fire("melee_hit", { step = S.M1Step, targets = targs })
+		end
+	end
+
+	-- hit-only mode
+	if S.AutoHit and not S.AutoM1 and not S.KillAura and now - S.LastHit > 0.26 then
+		S.LastHit = now
+		local targs = S.charsInRange(S.HitRange)
+		if #targs > 0 then
+			S.fire("melee_hit", { step = 1, targets = targs })
+		end
+	end
+
+	if S.AutoBlock and now - (S._blkAt or 0) > 0.35 then
+		S._blkAt = now
+		S.fire("melee_block", true)
+	end
+
+	-- throw nearest
+	if S.AutoThrow and now - S.LastThrow > 1.4 then
+		local n = S.nearestEnemy(10)
+		if n then
+			S.LastThrow = now
+			S.fire("throw")
+		end
+	end
+
+	if S.VoidHide and now - S.LastVoid > 2.5 then
+		S.LastVoid = now
+		S.fire("void_hide")
+	end
+	if S.KamuiExitSpam and now - S.LastKamui > 1.8 then
+		S.LastKamui = now
+		S.fire("kamui_exit", 0)
+	end
+	if S.Suzanu and now - (S._suzAt or 0) > 1.5 then
+		S._suzAt = now
+		S.fire("suzanu_toggle")
+	end
+
+	-- client defense
+	if S.NoKnock then
+		local v = root.AssemblyLinearVelocity
+		if v.Magnitude > 38 then
+			root.AssemblyLinearVelocity = Vector3.new(v.X * 0.15, math.min(v.Y, 10), v.Z * 0.15)
+		end
+	end
+	if S.AntiRagdoll then
+		if char:GetAttribute("ragdoll_until") then
+			char:SetAttribute("ragdoll_until", 0)
+		end
+		if char:GetAttribute("slam_down") then
+			char:SetAttribute("slam_down", 0)
+		end
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Running)
+			hum.PlatformStand = false
+		end)
+	end
+	if S.GodClient and now - (S._godAt or 0) > 0.2 then
+		S._godAt = now
+		if hum.Health > 0 and hum.Health < hum.MaxHealth then
+			-- client_health is telemetry in dump; still try soft heal local only
+			pcall(function()
+				if hum.Health < hum.MaxHealth * 0.35 then
+					S.fire("substitute", root.Position)
+				end
+			end)
+		end
+	end
+
+	-- ESP
+	if S.ESP and now - (S._espAt or 0) > 0.3 then
+		S._espAt = now
+		local keep = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and plr.Character then
+				local c = plr.Character
+				keep[c] = true
+				local hl = S._hl[c]
+				if not (hl and hl.Parent) then
+					hl = Instance.new("Highlight")
+					hl.Name = "NullHub_Shinobi"
+					hl.FillTransparency = 0.7
+					hl.OutlineTransparency = 0.15
+					hl.FillColor = Color3.fromRGB(56, 189, 248)
+					hl.OutlineColor = Color3.fromRGB(186, 230, 253)
+					hl.Parent = c
+					S._hl[c] = hl
+				end
+			end
+		end
+		for c, hl in pairs(S._hl) do
+			if not keep[c] then
+				pcall(function() hl:Destroy() end)
+				S._hl[c] = nil
+			end
+		end
+	elseif not S.ESP then
+		for c, hl in pairs(S._hl) do
+			pcall(function() hl:Destroy() end)
+			S._hl[c] = nil
+		end
+	end
+end
+
+-- quick binds (F = sub, V = void, B = block pulse)
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	local mode = rawget(NH, "ActiveMode") or DetectedGame
+	if mode ~= "Shinobi Origins" then return end
+	local S = ShinobiKit
+	if input.KeyCode == Enum.KeyCode.F and S.SubOnKey then
+		local root = getRoot()
+		if root then S.fire("substitute", root.Position) end
+	elseif input.KeyCode == Enum.KeyCode.V then
+		S.fire("void_hide")
+	elseif input.KeyCode == Enum.KeyCode.B then
+		S.fire("melee_block", true)
+		task.delay(0.35, function() S.fire("melee_block", false) end)
+	elseif input.KeyCode == Enum.KeyCode.T then
+		S.fire("tree_leap")
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	local mode = rawget(NH, "ActiveMode") or DetectedGame
+	if mode == "Shinobi Origins" then
+		pcall(ShinobiKit.step)
+	end
+end)
+
 local FITKit = {
 	-- combat
 	AutoFarm = false,
@@ -17544,6 +17976,7 @@ local buildOK, buildErr = pcall(function()
 			{ "Precise Basketball", "Auto green, block, guard, takeover", MODE_PLACE["Precise Basketball"] },
 			{ "Half Punch", "Hit aura, fly, super punch, no collapse", MODE_PLACE["Half Punch"] },
 			{ "Car Soccer", "Inf boost, input, flip, ball ESP", MODE_PLACE["Car Soccer"] },
+			{ "Shinobi Origins", "Chakra, melee, sub, wall walk, jutsu", MODE_PLACE["Shinobi Origins"] },
 		}
 
 		-- header
@@ -18897,6 +19330,7 @@ local buildOK, buildErr = pcall(function()
 		["utility"] = { world = "World", esp = "Visuals", visuals = "Visuals", session = "Session", catch = "Game", recon = "Recon" },
 		["settings"] = { keybinds = "Keys", interface = "Interface", config = "Config", danger = "Danger" },
 		["appearance"] = { mood = "Theme", window = "Window", ["snow and lights"] = "Festive", profile = "Profile" },
+		["shinobi origins"] = { combat = "Combat", ["chakra & modes"] = "Chakra", survival = "Survival", movement = "Movement", ["utility / abilities"] = "Utility", visuals = "Visuals", status = "Info" },
 	}
 
 	local function genreFor(pageName, title)
@@ -21823,7 +22257,7 @@ local buildOK, buildErr = pcall(function()
 
 
 
-	local movementPage, utilityPage, stealthPage, settingsPage, sodPage, rfPage, tsPage, domedPage, tohPage, fabPage, farmPage, eggPage, ffPage, fitPage, spideyPage, horrorPage, mmaPage, gymPage, sidePage, pbHomePage, pbShootPage, pbDribblePage, pbDefensePage, pbActionPage, pbPlayerPage, pbVisualPage
+	local movementPage, utilityPage, stealthPage, settingsPage, sodPage, rfPage, tsPage, domedPage, tohPage, fabPage, farmPage, eggPage, ffPage, fitPage, spideyPage, horrorPage, mmaPage, gymPage, sidePage, pbHomePage, pbShootPage, pbDribblePage, pbDefensePage, pbActionPage, pbPlayerPage, pbVisualPage, shinobiPage
 	local defaultTab = "Settings"
 	local order = 0
 	local function nextTabOrder()
@@ -21922,6 +22356,11 @@ local buildOK, buildErr = pcall(function()
 		utilityPage = addTab("Utility", nextTabOrder())
 		settingsPage = addTab("Settings", nextTabOrder())
 		defaultTab = "Car Soccer"
+	elseif SelectedMode == "Shinobi Origins" then
+		shinobiPage = addTab("Shinobi Origins", nextTabOrder())
+		utilityPage = addTab("Utility", nextTabOrder())
+		settingsPage = addTab("Settings", nextTabOrder())
+		defaultTab = "Shinobi Origins"
 	else
 		utilityPage = addTab("Utility", nextTabOrder())
 		settingsPage = addTab("Settings", nextTabOrder())
@@ -25144,6 +25583,149 @@ local buildOK, buildErr = pcall(function()
 	end)
 	if not okBlock then
 		warn("[Null Hub] section failed (Precise Basketball): " .. tostring(errBlock))
+		notify("Section error", string.sub(tostring(errBlock), 1, 140), Theme.Danger)
+	end
+	end
+
+
+	if SelectedMode == "Shinobi Origins" and shinobiPage then
+	local okBlock, errBlock = pcall(function()
+		local S = ShinobiKit
+		addParagraph(shinobiPage, "Shinobi Origins — dump-backed Blink network (melee_attack / melee_hit / chakra_charge / substitute / wall_walk / tree_leap / void_hide / kamui_exit / throw). Server still validates damage and costs.")
+
+		addSection(shinobiPage, "combat")
+		addToggle(shinobiPage, "Auto M1", false, function(on)
+			S.AutoM1 = on
+			S.net()
+			notify("Auto M1", on and S.NetWhy or "off", on and Theme.Good or Theme.Accent)
+		end, "network.melee_attack step 1-4 · move normal")
+		addSlider(shinobiPage, "M1 Rate (s)", 0.12, 0.8, 0.32, function(v) S.M1Rate = v end)
+		addToggle(shinobiPage, "Auto Hit Confirm", true, function(on)
+			S.AutoHit = on
+		end, "network.melee_hit with nearby character targets")
+		addSlider(shinobiPage, "Hit Range", 6, 24, 12, function(v) S.HitRange = v end)
+		addToggle(shinobiPage, "Kill Aura", false, function(on)
+			S.KillAura = on
+		end, "independent attack+hit loop on everyone in aura range")
+		addSlider(shinobiPage, "Aura Range", 6, 28, 14, function(v) S.AuraRange = v end)
+		addSlider(shinobiPage, "Aura Rate (s)", 0.1, 0.6, 0.22, function(v) S.AuraRate = v end)
+		addToggle(shinobiPage, "Combo Spam", false, function(on)
+			S.ComboSpam = on
+		end, "fast melee_attack mixing normal + uplift moves")
+		addSlider(shinobiPage, "Combo Rate (s)", 0.1, 0.5, 0.18, function(v) S.ComboRate = v end)
+		addToggle(shinobiPage, "Auto Block", false, function(on)
+			S.AutoBlock = on
+			if not on then S.fire("melee_block", false) end
+		end, "holds network.melee_block true")
+		addToggle(shinobiPage, "Aim Assist", false, function(on)
+			S.AimAssist = on
+		end, "smooth face nearest enemy")
+		addSlider(shinobiPage, "Aim Smooth", 0.1, 0.8, 0.35, function(v) S.AimSmooth = v end)
+		addToggle(shinobiPage, "Auto Throw", false, function(on)
+			S.AutoThrow = on
+		end, "network.throw when someone is within 10 studs")
+		addToggle(shinobiPage, "Suzanu Toggle Pulse", false, function(on)
+			S.Suzanu = on
+		end, "network.suzanu_toggle on a timer")
+
+		addSection(shinobiPage, "chakra & modes")
+		addToggle(shinobiPage, "Auto Chakra Charge", false, function(on)
+			S.AutoChakra = on
+			if on then S.fire("chakra_charge", true) end
+		end, "keeps network.chakra_charge.Fire(true) open")
+		addToggle(shinobiPage, "Auto Beast Charge", false, function(on)
+			S.AutoBeastCharge = on
+		end, "network.beast_charge with level slider")
+		addSlider(shinobiPage, "Beast Charge Level", 1, 5, 1, function(v) S.BeastLevel = math.floor(v) end)
+		addToggle(shinobiPage, "Mode / Charge Hold", false, function(on)
+			S.ModeHold = on
+		end, "extra charge pulse for mode skills")
+
+		addSection(shinobiPage, "survival")
+		addToggle(shinobiPage, "Auto Substitution", false, function(on)
+			S.AutoSub = on
+		end, "network.substitute at root when HP is low")
+		addSlider(shinobiPage, "Sub Below HP", 5, 90, 35, function(v) S.SubHp = v end)
+		addToggle(shinobiPage, "Sub on F Key", true, function(on)
+			S.SubOnKey = on
+		end, "press F to fire substitute immediately")
+		addButton(shinobiPage, "Substitute Now", function()
+			local root = getRoot()
+			if root and S.fire("substitute", root.Position) then
+				notify("Sub", "fired", Theme.Good)
+			else
+				notify("Sub", S.NetWhy, Theme.Warn)
+			end
+		end)
+		addToggle(shinobiPage, "No Knockback (client)", false, function(on)
+			S.NoKnock = on
+		end, "damps high AssemblyLinearVelocity after hits")
+		addToggle(shinobiPage, "Anti Ragdoll", false, function(on)
+			S.AntiRagdoll = on
+		end, "clears ragdoll_until / slam_down and forces Running")
+		addToggle(shinobiPage, "Panic Sub (low HP)", false, function(on)
+			S.GodClient = on
+		end, "auto-sub when health falls under ~35%")
+
+		addSection(shinobiPage, "movement")
+		addToggle(shinobiPage, "Soft Speed", false, function(on) S.SoftSpeed = on end, "WalkSpeed floor")
+		addSlider(shinobiPage, "Speed", 16, 55, 28, function(v) S.Speed = v end)
+		addToggle(shinobiPage, "Soft Jump", false, function(on) S.SoftJump = on end)
+		addSlider(shinobiPage, "Jump Power", 40, 100, 55, function(v) S.JumpPower = v end)
+		addToggle(shinobiPage, "Force Wall Walk", false, function(on)
+			S.WallWalk = on
+			S.fire("wall_walk", on and true or false)
+		end, "network.wall_walk.Fire(true)")
+		addToggle(shinobiPage, "Tree Leap Pulse", false, function(on)
+			S.InfLeap = on
+		end, "network.tree_leap on a timer · also key T")
+
+		addSection(shinobiPage, "utility / abilities")
+		addToggle(shinobiPage, "Void Hide Pulse", false, function(on)
+			S.VoidHide = on
+		end, "network.void_hide · also key V")
+		addToggle(shinobiPage, "Kamui Exit Pulse", false, function(on)
+			S.KamuiExitSpam = on
+		end, "network.kamui_exit(0)")
+		addButton(shinobiPage, "Melee Cancel", function()
+			if S.fire("melee_cancel") then notify("Cancel", "melee_cancel", Theme.Accent) end
+		end)
+		addButton(shinobiPage, "Block Pulse (B)", function()
+			S.fire("melee_block", true)
+			task.delay(0.4, function() S.fire("melee_block", false) end)
+		end)
+		addButton(shinobiPage, "Tree Leap Now", function()
+			S.fire("tree_leap")
+		end)
+
+		addSection(shinobiPage, "visuals")
+		addToggle(shinobiPage, "Player ESP", false, function(on)
+			S.ESP = on
+			if not on then
+				for c, hl in pairs(S._hl) do pcall(function() hl:Destroy() end) S._hl[c] = nil end
+			end
+		end)
+
+		addSection(shinobiPage, "status")
+		addButton(shinobiPage, "Probe Network", function()
+			S.net()
+			local n = S.Net
+			local keys = {}
+			if n then
+				for _, k in ipairs({
+					"melee_attack","melee_hit","melee_block","melee_cancel","chakra_charge",
+					"beast_charge","substitute","wall_walk","tree_leap","void_hide",
+					"kamui_exit","throw","suzanu_toggle","jutsu_use"
+				}) do
+					keys[#keys + 1] = k .. (type(n[k]) == "table" and " ✓" or " ✗")
+				end
+			end
+			notify("Network", S.NetWhy .. (#keys > 0 and (" · " .. table.concat(keys, " ")) or ""), Theme.Accent)
+		end)
+		addParagraph(shinobiPage, "Binds: F sub · V void · B block pulse · T tree leap. Features talk to the same Blink remotes the official client uses.")
+	end)
+	if not okBlock then
+		warn("[Null Hub] section failed (Shinobi Origins): " .. tostring(errBlock))
 		notify("Section error", string.sub(tostring(errBlock), 1, 140), Theme.Danger)
 	end
 	end
