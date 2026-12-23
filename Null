@@ -1,5 +1,5 @@
--- NullHub build 2026-12-22g | if this print never shows, you are not running this file
-print("[NullHub] 2026-12-22g loaded")
+-- NullHub build 2026-12-22h | if this print never shows, you are not running this file
+print("[NullHub] 2026-12-22h loaded")
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -21823,7 +21823,7 @@ local buildOK, buildErr = pcall(function()
 
 
 
-	local movementPage, utilityPage, stealthPage, settingsPage, sodPage, rfPage, tsPage, domedPage, tohPage, fabPage, farmPage, eggPage, ffPage, fitPage, spideyPage, horrorPage, mmaPage, gymPage, sidePage
+	local movementPage, utilityPage, stealthPage, settingsPage, sodPage, rfPage, tsPage, domedPage, tohPage, fabPage, farmPage, eggPage, ffPage, fitPage, spideyPage, horrorPage, mmaPage, gymPage, sidePage, pbHomePage, pbShootPage, pbDribblePage, pbDefensePage, pbActionPage, pbPlayerPage, pbVisualPage
 	local defaultTab = "Settings"
 	local order = 0
 	local function nextTabOrder()
@@ -21895,10 +21895,17 @@ local buildOK, buildErr = pcall(function()
 		settingsPage = addTab("Settings", nextTabOrder())
 		defaultTab = "Ragdoll MMA"
 	elseif SelectedMode == "Precise Basketball" then
-		gymPage = addTab("Precise Basketball", nextTabOrder())
+		pbHomePage = addTab("Home", nextTabOrder())
+		pbShootPage = addTab("Shooting", nextTabOrder())
+		pbDribblePage = addTab("Dribble", nextTabOrder())
+		pbDefensePage = addTab("Defense", nextTabOrder())
+		pbActionPage = addTab("Actions", nextTabOrder())
+		pbPlayerPage = addTab("Player", nextTabOrder())
+		pbVisualPage = addTab("Visuals", nextTabOrder())
 		utilityPage = addTab("Utility", nextTabOrder())
 		settingsPage = addTab("Settings", nextTabOrder())
-		defaultTab = "Precise Basketball"
+		defaultTab = "Home"
+		gymPage = pbHomePage -- legacy alias for any leftover gymPage refs in this mode
 	elseif SelectedMode == "Practical Basketball" then
 		gymPage = addTab("Basketball", nextTabOrder())
 		utilityPage = addTab("Utility", nextTabOrder())
@@ -24492,47 +24499,51 @@ local buildOK, buildErr = pcall(function()
 	end
 	end
 
-	if SelectedMode == "Precise Basketball" and gymPage then
+	if SelectedMode == "Precise Basketball" and pbHomePage then
 	local okBlock, errBlock = pcall(function()
 		local PB = NH.PB
-		addParagraph(gymPage, "Use the category pills under the title (Shooting · Dribble · Defense · Actions · …) to filter. Every toggle has a short description under the name. Controller: shoot X · sprint R2 · stick to move.")
+		addParagraph(pbHomePage, "Real sidebar tabs: Home · Shooting · Dribble · Defense · Actions · Player · Visuals. Each tab is its own page. Controller: shoot X · sprint R2 · stick to move.")
 		-- remember every control on this page by its name so the preset can move the real switches
 		-- explicit arity — pass description through; never use ... (some executors reject it)
 		local _addToggle, _addSlider = addToggle, addSlider
+		local function isPbPage(page)
+			return page == pbHomePage or page == pbShootPage or page == pbDribblePage
+				or page == pbDefensePage or page == pbActionPage or page == pbPlayerPage or page == pbVisualPage
+		end
 		local function addToggle(page, name, default, callback, description)
 			local ctl = _addToggle(page, name, default, callback, description)
-			if page == gymPage and name then
+			if isPbPage(page) and name then
 				PB._ui[name] = ctl
 			end
 			return ctl
 		end
 		local function addSlider(page, name, minV, maxV, default, callback, description)
 			local ctl = _addSlider(page, name, minV, maxV, default, callback, description)
-			if page == gymPage and name then
+			if isPbPage(page) and name then
 				PB._ui[name] = ctl
 			end
 			return ctl
 		end
 
-		addSection(gymPage, "preset")
-		addParagraph(gymPage, "Quick start — one click enables a tuned 1v1 set. Use category pills after to fine-tune.")
+		addSection(pbHomePage, "preset")
+		addParagraph(pbHomePage, "Quick start — one click enables a tuned 1v1 set. Use category pills after to fine-tune.")
 
-		addButton(gymPage, "1v1 PRESET: Turn Everything On", function()
+		addButton(pbHomePage, "1v1 PRESET: Turn Everything On", function()
 			local done, missing = PB.applyPreset(true)
 			notify("1v1 Preset", ("%d switches on, sliders set to the tuned values%s"):format(done, #missing > 0 and ("; not found: " .. table.concat(missing, ", ")) or ""), #missing == 0 and Theme.Good or Theme.Warn)
 		end)
 
-		addButton(gymPage, "1v1 PRESET: Turn It Off", function()
+		addButton(pbHomePage, "1v1 PRESET: Turn It Off", function()
 			local done = PB.applyPreset(false)
 			notify("1v1 Preset", ("%d switches off (sliders left where they are)"):format(done), Theme.Accent)
 		end)
 
-		addParagraph(gymPage, "The 1v1 preset turns on: Auto Green (shots and dunks), Anti Contest, Auto Guard Ball Carrier with Anti Screen / Stay In Front / Auto Block / Auto Steal, Auto Dribble with Steer, Chains, Hunt Threes, Step-Back + shoot and Create Separation, Auto Shoot When Open at Max Contest 20%, Takeover, Rebound Assist, Contest Indicator and Live HUD. Smart Pass stays off because there is nobody to pass to.")
+		addParagraph(pbHomePage, "The 1v1 preset turns on: Auto Green (shots and dunks), Anti Contest, Auto Guard Ball Carrier with Anti Screen / Stay In Front / Auto Block / Auto Steal, Auto Dribble with Steer, Chains, Hunt Threes, Step-Back + shoot and Create Separation, Auto Shoot When Open at Max Contest 20%, Takeover, Rebound Assist, Contest Indicator and Live HUD. Smart Pass stays off because there is nobody to pass to.")
 
-		addSection(gymPage, "shooting")
-		addParagraph(gymPage, "Shooting — Auto Green, meter, net assist/push. Hold shoot as normal; the hub finishes the green for you.")
+		addSection(pbShootPage, "shooting")
+		addParagraph(pbShootPage, "Shooting — Auto Green, meter, net assist/push. Hold shoot as normal; the hub finishes the green for you.")
 
-		addToggle(gymPage, "Net Assist (ball starts at the rim)", false, function(on)
+		addToggle(pbShootPage, "Net Assist (ball starts at the rim)", false, function(on)
 			PB.NetAssist = on
 			if on then
 				notify("Net Assist", PB.installShotHook() and "ShootEvent hook installed; your next shot starts near the rim and is marked green" or ("not active: " .. NH.Hook.why), PB._shotHook and Theme.Good or Theme.Warn)
@@ -24541,15 +24552,15 @@ local buildOK, buildErr = pcall(function()
 			end
 		end, "Rewrites the shot you send: ball start moved next to the rim using the game's own SafeStart, shot marked green")
 
-		addSlider(gymPage, "Net Start Distance", 1.5, 5, 2.6, function(v)
+		addSlider(pbShootPage, "Net Start Distance", 1.5, 5, 2.6, function(v)
 			PB.NetStartDist = v
 		end)
 
-		addSlider(gymPage, "Net Start Height", 1, 5, 2.2, function(v)
+		addSlider(pbShootPage, "Net Start Height", 1, 5, 2.2, function(v)
 			PB.NetStartUp = v
 		end)
 
-		addToggle(gymPage, "Net Push (only if you own the ball)", false, function(on)
+		addToggle(pbShootPage, "Net Push (only if you own the ball)", false, function(on)
 			PB.NetPush = on
 			if on then
 				notify("Net Push", PB.installShotHook() and "armed; it only works if your client owns the ball" or ("not active: " .. NH.Hook.why), PB._shotHook and Theme.Good or Theme.Warn)
@@ -24558,11 +24569,11 @@ local buildOK, buildErr = pcall(function()
 			end
 		end, "After you shoot, re-aims the real ball at the rim every frame if the game gave your client its physics")
 
-		addButton(gymPage, "Net Status", function()
+		addButton(pbShootPage, "Net Status", function()
 			notify("Net", ("%s | assisted shots %d | push frames %d"):format(PB.NetWhy, PB.NetCount, PB.NetPushed), Theme.Accent)
 		end)
 
-		addToggle(gymPage, "Auto Green Shot", false, function(on)
+		addToggle(pbShootPage, "Auto Green Shot", false, function(on)
 			PB.AutoGreen = on
 			if on then
 				if PB.GreenMethod == "Rewrite shot" then
@@ -24577,7 +24588,7 @@ local buildOK, buildErr = pcall(function()
 				notify("Auto Green", "off", Theme.Accent)
 			end
 		end, "hold the shoot key as normal; the shot is made green for you using the method below")
-		addDropdown(gymPage, "Green Method", { "Best Available", "Release override", "Natural stop", "Game assist", "Rewrite shot", "Hold value" }, 2, function(name)
+		addDropdown(pbShootPage, "Green Method", { "Best Available", "Release override", "Natural stop", "Game assist", "Rewrite shot", "Hold value" }, 2, function(name)
 			PB.AutoRotate = name == "Best Available"
 			PB._fail = 0
 			if PB.AutoRotate then
@@ -24592,62 +24603,62 @@ local buildOK, buildErr = pcall(function()
 				end
 			end
 		end)
-		addToggle(gymPage, "Natural Stop: Keep Going After Release", false, function(on)
+		addToggle(pbShootPage, "Natural Stop: Keep Going After Release", false, function(on)
 			PB.HoldThrough = on
 		end, "with Green Method on Natural stop, letting go of the shoot key early does not freeze the meter; it keeps sweeping and stops itself the first moment it is inside the green zone. The shot still goes off when the animation reaches its release, so a very early let-go can run out of animation before the meter gets there")
-		addToggle(gymPage, "Slow Meter", false, function(on)
+		addToggle(pbShootPage, "Slow Meter", false, function(on)
 			PB.SlowMeter = on
 		end, "scales the meter's sweep speed down when each shot starts (MeterController.SetSpeed) so the green window lasts longer; the server may check how long the shot took")
-		addSlider(gymPage, "Meter Speed %", 30, 100, 50, function(v)
+		addSlider(pbShootPage, "Meter Speed %", 30, 100, 50, function(v)
 			PB.MeterScale = v / 100
 		end)
-		addDropdown(gymPage, "Green Effect Override", { "Off", "Base", "Blast", "Byte", "Cursed", "Dyna", "Fire", "Fury", "GimmeThree", "Gleam", "Hearts", "King", "Lightning", "Luminance", "Money", "Sludge", "Smoke", "Tundra", "Viper", "Void", "Water" }, 1, function(name)
+		addDropdown(pbShootPage, "Green Effect Override", { "Off", "Base", "Blast", "Byte", "Cursed", "Dyna", "Fire", "Fury", "GimmeThree", "Gleam", "Hearts", "King", "Lightning", "Luminance", "Money", "Sludge", "Smoke", "Tundra", "Viper", "Void", "Water" }, 1, function(name)
 			PB.GreenEffect = name
 			if name ~= "Off" then
 				local ok = PB.installHook()
 				notify("Green Effect", ok and ("sending " .. name .. " with every shot; the server may ignore ones you do not own") or ("hook not available: " .. NH.Hook.why), ok and Theme.Good or Theme.Warn)
 			end
 		end)
-		addDropdown(gymPage, "Green Animation Override", { "Off", "Default", "Night Night", "Harden", "SunsOutGunsOut", "SunsOut", "TheTruth", "Headless Showtime", "Backflip", "Formal Bow", "Dab Steps", "Baseball Hit", "Windmill" }, 1, function(name)
+		addDropdown(pbShootPage, "Green Animation Override", { "Off", "Default", "Night Night", "Harden", "SunsOutGunsOut", "SunsOut", "TheTruth", "Headless Showtime", "Backflip", "Formal Bow", "Dab Steps", "Baseball Hit", "Windmill" }, 1, function(name)
 			PB.GreenAnimation = name
 			if name ~= "Off" then
 				local ok = PB.installHook()
 				notify("Green Animation", ok and ("sending " .. name .. " with every shot; the server may ignore ones you do not own") or ("hook not available: " .. NH.Hook.why), ok and Theme.Good or Theme.Warn)
 			end
 		end)
-		addToggle(gymPage, "Auto Green Dunk", false, function(on)
+		addToggle(pbShootPage, "Auto Green Dunk", false, function(on)
 			PB.GreenDunk = on
 		end, "stops the dunk meter inside the green window")
-		addToggle(gymPage, "Always Open Green Window", false, function(on)
+		addToggle(pbShootPage, "Always Open Green Window", false, function(on)
 			PB.OpenWindow = on
 		end, "the client always sets the green window factor to full, ignoring contest and stamina")
-		addToggle(gymPage, "Ignore Contest Score", false, function(on)
+		addToggle(pbShootPage, "Ignore Contest Score", false, function(on)
 			PB.IgnoreContest = on
 		end, "zeroes your character's ContestScore attribute locally")
-		addToggle(gymPage, "Anti Contest", false, function(on)
+		addToggle(pbShootPage, "Anti Contest", false, function(on)
 			PB.AntiContest = on
 		end, "defenders stop shrinking your green window: your ContestScore is zeroed the moment it changes and the window factor is held at full. Client side only; the Shot Stats line shows whether the server still counted contest")
-		addButton(gymPage, "Anti Contest Status", function()
+		addButton(pbShootPage, "Anti Contest Status", function()
 			notify("Anti Contest", PB.antiText(), Theme.Accent)
 		end)
-		addToggle(gymPage, "Ignore Stamina", false, function(on)
+		addToggle(pbShootPage, "Ignore Stamina", false, function(on)
 			PB.IgnoreStamina = on
 		end, "StaminaController reports full stamina, speed and velocity multiplier")
 
-		addSection(gymPage, "defense")
-		addParagraph(gymPage, "Defense — guard, block, steal, contest. Range expanders only widen *client* detection (how far the hub looks / fires); the server still validates real reach.")
+		addSection(pbDefensePage, "defense")
+		addParagraph(pbDefensePage, "Defense — guard, block, steal, contest. Range expanders only widen *client* detection (how far the hub looks / fires); the server still validates real reach.")
 
-		addToggle(gymPage, "Auto Guard Nearest Opponent", false, function(on)
+		addToggle(pbDefensePage, "Auto Guard Nearest Opponent", false, function(on)
 			PB.AutoGuard = on
 		end, "locks the game's guard onto the nearest player who is NOT on your team (never teammates). works even when they do not have the ball")
-		addToggle(gymPage, "Help On Ball (switch to carrier when they drive)", true, function(on)
+		addToggle(pbDefensePage, "Help On Ball (switch to carrier when they drive)", true, function(on)
 			PB.GuardMatchup = on
 			PB._man, PB._manCand, PB._gp = nil, nil, nil
 		end, "ON: stay on nearest opponent, only switch to the ball carrier when they drive/shoot or it's 1v1. OFF: only guard whoever has the ball")
-		addSlider(gymPage, "Drive Switch Speed", 4, 14, 8, function(v)
+		addSlider(pbDefensePage, "Drive Switch Speed", 4, 14, 8, function(v)
 			PB.DriveSpeed = v
 		end)
-		addButton(gymPage, "Guard Status", function()
+		addButton(pbDefensePage, "Guard Status", function()
 			local pk = PB.guardPick()
 			local function nm(plr)
 				return plr and plr.DisplayName or "-"
@@ -24655,89 +24666,89 @@ local buildOK, buildErr = pcall(function()
 			notify("Guard", ("%s  |  opponents %d  man %s  carrier %s  driving %s (%.1f toward hoop)"):format(tostring(pk.mode), pk.n, nm(pk.man),
 				nm(pk.carrier and pk.carrier.plr), tostring(pk.driving), pk.toward or 0), Theme.Accent)
 		end)
-		addToggle(gymPage, "Anti Screen", false, function(on)
+		addToggle(pbDefensePage, "Anti Screen", false, function(on)
 			PB.AntiScreen = on
 			if not on then
 				PB.antiScreenOff()
 			end
 		end, "an opponent's screen normally shoves your character back from your own client. This stops that shove by flagging your own character as screening on your client only. If the server also plays a stun or animation for a screen, this does not reach it")
-		addToggle(gymPage, "Stay In Front Of Carrier", false, function(on)
+		addToggle(pbDefensePage, "Stay In Front Of Carrier", false, function(on)
 			PB.StayInFront = on
 			PB._gv.carrier = nil
 		end, "steers ahead of the way the carrier is actually moving, stops early instead of overshooting, and goes round them instead of through")
-		addToggle(gymPage, "Move Keys Override Guard", false, function(on)
+		addToggle(pbDefensePage, "Move Keys Override Guard", false, function(on)
 			PB.ManualOverride = on
 		end, "pressing W A S D hands the steering back to you")
-		addToggle(gymPage, "Jump Block On Shot", false, function(on)
+		addToggle(pbDefensePage, "Jump Block On Shot", false, function(on)
 			PB.JumpBlock = on
 		end, "the moment the carrier starts a shot within Block Range, taps the game's block")
-		addToggle(gymPage, "Auto Block", false, function(on)
+		addToggle(pbDefensePage, "Auto Block", false, function(on)
 			PB.AutoBlock = on
 		end, "taps the game's block whenever its own block-ready flag is on")
-		addToggle(gymPage, "Max Contest Reports", false, function(on)
+		addToggle(pbDefensePage, "Max Contest Reports", false, function(on)
 			PB.MaxContest = on
 			if on then
 				local ok = PB.installHook()
 				notify("Contest", ok and "every contest report you send is raised to the slider value" or ("hook not available: " .. NH.Hook.why), ok and Theme.Good or Theme.Warn)
 			end
 		end, "each defender's client reports how contested a shot was (ContestEvent); this raises that number, so shooters you defend get a smaller green window if the server trusts it")
-		addSlider(gymPage, "Contest Report %", 40, 100, 100, function(v)
+		addSlider(pbDefensePage, "Contest Report %", 40, 100, 100, function(v)
 			PB.ContestPct = v
 		end)
-		addToggle(gymPage, "Auto Steal", false, function(on)
+		addToggle(pbDefensePage, "Auto Steal", false, function(on)
 			PB.AutoSteal = on
 		end, "fires StealEvent at the nearest opponent holding the ball, using the same checks and 2.8s cooldown as the R key")
-		addSlider(gymPage, "Guard Range", 8, 28, 24, function(v) PB.GuardRange = v end)
-		addSlider(gymPage, "Guard Distance", 2, 8, 4, function(v) PB.GuardDist = v end)
-		addSlider(gymPage, "Block Range", 6, 18, 16, function(v) PB.BlockRange = v end)
-		addSlider(gymPage, "Block Delay (ms)", 0, 400, 120, function(v) PB.BlockDelay = v / 1000 end)
-		addSlider(gymPage, "Steal Range", 2, 8, 5, function(v) PB.StealRange = v end)
-		addSlider(gymPage, "Guard Hold (s)", 2, 12, 8, function(v) PB.GuardHold = v end)
+		addSlider(pbDefensePage, "Guard Range", 8, 28, 24, function(v) PB.GuardRange = v end)
+		addSlider(pbDefensePage, "Guard Distance", 2, 8, 4, function(v) PB.GuardDist = v end)
+		addSlider(pbDefensePage, "Block Range", 6, 18, 16, function(v) PB.BlockRange = v end)
+		addSlider(pbDefensePage, "Block Delay (ms)", 0, 400, 120, function(v) PB.BlockDelay = v / 1000 end)
+		addSlider(pbDefensePage, "Steal Range", 2, 8, 5, function(v) PB.StealRange = v end)
+		addSlider(pbDefensePage, "Guard Hold (s)", 2, 12, 8, function(v) PB.GuardHold = v end)
 
-		addToggle(gymPage, "Grab Expander", false, function(on)
+		addToggle(pbDefensePage, "Grab Expander", false, function(on)
 			PB.GrabExpand = on
 			pcall(PB.refreshHitboxes)
 		end, "multiplies Steal Range for Auto Steal + mobile R taps so you reach further for the ball")
-		addSlider(gymPage, "Grab Scale", 1.2, 3.5, 2.2, function(v)
+		addSlider(pbDefensePage, "Grab Scale", 1.2, 3.5, 2.2, function(v)
 			PB.GrabScale = v
 			pcall(PB.refreshHitboxes)
 		end)
-		addToggle(gymPage, "Hitbox Expander", false, function(on)
+		addToggle(pbDefensePage, "Hitbox Expander", false, function(on)
 			PB.HitboxExpand = on
 			pcall(PB.refreshHitboxes)
 		end, "multiplies Block Range and Guard Range for detection — jump-block and auto-guard engage from farther")
-		addSlider(gymPage, "Hitbox Scale", 1.2, 3, 1.8, function(v)
+		addSlider(pbDefensePage, "Hitbox Scale", 1.2, 3, 1.8, function(v)
 			PB.HitboxScale = v
 			pcall(PB.refreshHitboxes)
 		end)
-		addToggle(gymPage, "Show Hitbox Boxes", false, function(on)
+		addToggle(pbDefensePage, "Show Hitbox Boxes", false, function(on)
 			PB.HitboxShow = on
 			pcall(PB.refreshHitboxes)
 		end, "draws a forcefield box on every opponent so you can see the expanded reach")
 
-		addSection(gymPage, "dribble")
-		addParagraph(gymPage, "Dribble — moves go through MobileInput (same as mobile buttons). Pure Auto Dribble does not slide your body; turn on Dribble Steer if you want steering.")
+		addSection(pbDribblePage, "dribble")
+		addParagraph(pbDribblePage, "Dribble — moves go through MobileInput (same as mobile buttons). Pure Auto Dribble does not slide your body; turn on Dribble Steer if you want steering.")
 
-		addToggle(gymPage, "Auto Dribble", false, function(on)
+		addToggle(pbDribblePage, "Auto Dribble", false, function(on)
 			PB.AutoDribble = on
 			if on then
 				local MI = PB.load("Modules", "MobileInput")
 				notify("Auto Dribble", MI and "pressing moves through the game's MobileInput" or "MobileInput not found, using VirtualInputManager key events", MI and Theme.Good or Theme.Warn)
 			end
 		end, "while you hold the ball and a defender is within Dribble Range, plays dribble moves for you. With Move Style on Drive To Hoop, every move is picked to push you toward the hoop you attack, based on whether you are sprinting or pushing forward, and it mixes in sideways moves for variety")
-		addToggle(gymPage, "Anti Out Of Bounds", false, function(on)
+		addToggle(pbDribblePage, "Anti Out Of Bounds", false, function(on)
 			PB.AntiOOB = on
 		end, "Keeps your position inside the court's CourtBounds part, so the server never sees you step out. You stop at the line instead of crossing it. Does not cover the ball going out, that is decided on the server")
 
-		addSlider(gymPage, "Anti OOB Inset (studs)", 0, 4, 1.2, function(v)
+		addSlider(pbDribblePage, "Anti OOB Inset (studs)", 0, 4, 1.2, function(v)
 			PB.OOBInset = v
 		end)
 
-		addButton(gymPage, "Anti OOB Status", function()
+		addButton(pbDribblePage, "Anti OOB Status", function()
 			notify("Anti OOB", ("%s | pulled back %d times | %s"):format(PB.AntiOOB and "on" or "off", PB.OOBSaves, PB.edgeText()), Theme.Accent)
 		end)
 
-		addToggle(gymPage, "Tryhard Mode", false, function(on)
+		addToggle(pbDribblePage, "Tryhard Mode", false, function(on)
 			PB.Tryhard = on
 			if on then
 				for _, n in ipairs({ "Auto Green Shot", "Auto Green Dunk", "Auto Shoot When Open", "Create Separation When Contested" }) do
@@ -24750,140 +24761,140 @@ local buildOK, buildErr = pcall(function()
 			notify("Tryhard Mode", on and "pump fakes, dunks when the lane is clear, drives past anyone who jumps at a fake; green shots and dunks switched on" or "off", on and Theme.Danger or Theme.Accent)
 		end, "Needs Auto Dribble. Reads defender distance, whether he left his feet, and the game's own dunk range")
 
-		addToggle(gymPage, "Pump Fakes", true, function(on)
+		addToggle(pbDribblePage, "Pump Fakes", true, function(on)
 			PB.PumpFakes = on
 		end)
 
-		addSlider(gymPage, "Pump Fake Chance (%)", 5, 100, 35, function(v)
+		addSlider(pbDribblePage, "Pump Fake Chance (%)", 5, 100, 35, function(v)
 			PB.PumpChance = math.floor(v + 0.5)
 		end)
 
-		addSlider(gymPage, "Pump Fake Range (studs)", 4, 12, 6.5, function(v)
+		addSlider(pbDribblePage, "Pump Fake Range (studs)", 4, 12, 6.5, function(v)
 			PB.PumpRange = v
 		end)
 
-		addToggle(gymPage, "Auto Dunk", true, function(on)
+		addToggle(pbDribblePage, "Auto Dunk", true, function(on)
 			PB.AutoDunk = on
 		end)
 
-		addSlider(gymPage, "Dunk Chance (%)", 5, 100, 70, function(v)
+		addSlider(pbDribblePage, "Dunk Chance (%)", 5, 100, 70, function(v)
 			PB.DunkChance = math.floor(v + 0.5)
 		end)
 
-		addButton(gymPage, "Auto Shoot Status", function()
+		addButton(pbDribblePage, "Auto Shoot Status", function()
 			notify("Auto Shoot", ("%s | can shoot: %s | threes only: %s | max contest %d%%, open distance %s"):format(
 				tostring(PB._shootWhy), tostring(select(2, PB.canShoot()) or "yes"), tostring(PB.ThreesOnly), PB.ShootMaxContest, tostring(PB.OpenDist)), Theme.Accent)
 		end)
 
-		addButton(gymPage, "Auto Dribble Status", function()
+		addButton(pbDribblePage, "Auto Dribble Status", function()
 			notify("Auto Dribble", ("state: %s | can dribble: %s | sent %d, game reacted %d | path %s | error: %s"):format(
 				tostring(PB.State), tostring(PB._why), PB.Sent or 0, PB.Reacted or 0, tostring(PB._path), tostring(PB._dribErr or "none")), Theme.Accent)
 		end)
 
-		addButton(gymPage, "Tryhard Status", function()
+		addButton(pbDribblePage, "Tryhard Status", function()
 			notify("Tryhard", ("%s | fakes %d, dunks %d"):format(PB.TryWhy, PB.Pumps, PB.Dunks), Theme.Accent)
 		end)
 
-		addToggle(gymPage, "Steer To Open Space", false, function(on)
+		addToggle(pbDribblePage, "Steer To Open Space", false, function(on)
 			PB.DribbleSteer = on
 			PB._steer = nil
 		end, "while you hold the ball and a defender is near, walks toward the open spot that keeps the nearest defender furthest away, with a small pull toward the hoop; never off the floor or into walls. Pressing W A S D takes over")
-		addDropdown(gymPage, "Move Style", { "Drive To Hoop", "Mixed", "Crosses only", "Escape moves", "Step-backs" }, 1, function(name)
+		addDropdown(pbDribblePage, "Move Style", { "Drive To Hoop", "Mixed", "Crosses only", "Escape moves", "Step-backs" }, 1, function(name)
 			PB.DribbleStyle = name
 		end)
-		addSlider(gymPage, "Drive Mix (%)", 0, 100, 80, function(v)
+		addSlider(pbDribblePage, "Drive Mix (%)", 0, 100, 80, function(v)
 			PB.DriveMix = v / 100
 		end)
-		addToggle(gymPage, "Move Chains", true, function(on)
+		addToggle(pbDribblePage, "Move Chains", true, function(on)
 			PB.ChainsOn = on
 			PB._queue = nil
 		end, "Auto Dribble plays short sequences of moves (hesi into cross, spin into behind-the-back, cross into step-back, and so on) instead of one move at a time. Each play is picked by how close the defender is, whether you are sprinting, and what it played recently, so it does not repeat. The next move starts once the one before it has played far enough. Works with Drive To Hoop, Hunt Threes and the momentum step-back")
-		addSlider(gymPage, "Chain Chance (%)", 0, 100, 70, function(v)
+		addSlider(pbDribblePage, "Chain Chance (%)", 0, 100, 70, function(v)
 			PB.ChainChance = v
 		end)
-		addButton(gymPage, "Chain Status", function()
+		addButton(pbDribblePage, "Chain Status", function()
 			notify("Chains", ("last play %s  |  recent %s  |  queued %d"):format(PB.LastChain, #PB._hist > 0 and table.concat(PB._hist, ", ") or "-",
 				PB._queue and #PB._queue or 0), Theme.Accent)
 		end)
-		addToggle(gymPage, "Hunt Threes", true, function(on)
+		addToggle(pbDribblePage, "Hunt Threes", true, function(on)
 			PB.PreferThrees = on
 			PB._hunt = nil
 		end, "with Auto Dribble on, once you are on the half of the hoop you attack it walks you to a spot just behind the three-point arc and stays out there instead of driving at the hoop. The arc is the game's own (ThreePointRule). Moves in that half are shakes and shifts, with step-backs when you are a few steps from the line")
-		addToggle(gymPage, "Threes Only (Auto Shoot)", false, function(on)
+		addToggle(pbDribblePage, "Threes Only (Auto Shoot)", false, function(on)
 			PB.ThreesOnly = on
 		end, "while Hunt Threes is on, Auto Shoot waits until you are behind the arc in the attacking half, so it takes threes and not twos. It also lets Auto Shoot go out to Three Range from behind the arc")
-		addSlider(gymPage, "Behind Arc (studs)", 1, 6, 2, function(v)
+		addSlider(pbDribblePage, "Behind Arc (studs)", 1, 6, 2, function(v)
 			PB.ArcMargin = math.floor(v + 0.5)
 			PB._hunt = nil
 		end)
-		addSlider(gymPage, "Three Range", 34, 55, 40, function(v)
+		addSlider(pbDribblePage, "Three Range", 34, 55, 40, function(v)
 			PB.ThreeRange = math.floor(v + 0.5)
 			PB._hunt = nil
 		end)
-		addToggle(gymPage, "Step-Back On Momentum", true, function(on)
+		addToggle(pbDribblePage, "Step-Back On Momentum", true, function(on)
 			PB.StepbackMode = on
 		end, "with Auto Dribble on, in the half you attack, while you are carrying speed toward the hoop (or sprinting with the stick forward) it plays step-backs a good share of the time to make space")
-		addToggle(gymPage, "Shoot Off The Step-Back", true, function(on)
+		addToggle(pbDribblePage, "Shoot Off The Step-Back", true, function(on)
 			PB.StepbackShoot = on
 			PB._sbGo, PB._sbPending = nil, false
 		end, "right after it plays a step-back, holds the shoot key and lets go in the green window, so the step-back becomes a step-back jumper. Judged from where you will land: needs to be in range, behind the arc if Threes Only is on, and no defender closer than Step-Back Min Gap. Works without Auto Shoot turned on")
-		addSlider(gymPage, "Step-Back Chance (%)", 10, 100, 60, function(v)
+		addSlider(pbDribblePage, "Step-Back Chance (%)", 10, 100, 60, function(v)
 			PB.StepbackChance = v
 		end)
-		addSlider(gymPage, "Momentum (% of speed)", 30, 100, 60, function(v)
+		addSlider(pbDribblePage, "Momentum (% of speed)", 30, 100, 60, function(v)
 			PB.MomentumPct = v
 		end)
-		addSlider(gymPage, "Step-Back Min Gap", 1, 8, 3, function(v)
+		addSlider(pbDribblePage, "Step-Back Min Gap", 1, 8, 3, function(v)
 			PB.StepbackGap = math.floor(v + 0.5)
 		end)
-		addButton(gymPage, "Three Status", function()
+		addButton(pbDribblePage, "Three Status", function()
 			local h = PB.hunt()
 			notify("Three hunt", ("%s  |  hoop %s studs  |  frontcourt %s  behind the arc %s"):format(h.why, h.dist and ("%.0f"):format(h.dist) or "?",
 				tostring(h.front), tostring(h.behind)), Theme.Accent)
 		end)
-		addSlider(gymPage, "Dribble Range", 6, 24, 14, function(v) PB.DribbleRange = v end)
-		addSlider(gymPage, "Move Rate (ms)", 40, 1500, 200, function(v) PB.DribbleRate = v / 1000 end)
-		addSlider(gymPage, "Chain Speed (%)", 40, 100, 80, function(v) PB.CutScale = v / 100 end)
-		addSlider(gymPage, "Stamina Floor", 0, 100, 15, function(v) PB.StaminaFloor = v end)
-		addToggle(gymPage, "Rush Upcourt", false, function(on)
+		addSlider(pbDribblePage, "Dribble Range", 6, 24, 14, function(v) PB.DribbleRange = v end)
+		addSlider(pbDribblePage, "Move Rate (ms)", 40, 1500, 200, function(v) PB.DribbleRate = v / 1000 end)
+		addSlider(pbDribblePage, "Chain Speed (%)", 40, 100, 80, function(v) PB.CutScale = v / 100 end)
+		addSlider(pbDribblePage, "Stamina Floor", 0, 100, 15, function(v) PB.StaminaFloor = v end)
+		addToggle(pbDribblePage, "Rush Upcourt", false, function(on)
 			PB.Rush = on
 			if not on then
 				PB.rushShift(false)
 			end
 		end)
-		addToggle(gymPage, "Rush Sprint", true, function(on)
+		addToggle(pbDribblePage, "Rush Sprint", true, function(on)
 			PB.RushSprint = on
 		end)
-		addSlider(gymPage, "Rush Defender Gap (studs)", 1, 12, 4, function(v) PB.RushGap = v end)
-		addSlider(gymPage, "Rush Keep Stamina", 0, 100, 45, function(v) PB.RushKeep = v end)
-		addButton(gymPage, "Rush Status", function()
+		addSlider(pbDribblePage, "Rush Defender Gap (studs)", 1, 12, 4, function(v) PB.RushGap = v end)
+		addSlider(pbDribblePage, "Rush Keep Stamina", 0, 100, 45, function(v) PB.RushKeep = v end)
+		addButton(pbDribblePage, "Rush Status", function()
 			notify("Rush Upcourt", ("%s  |  rush on: %s  sprint: %s  |  frames rushing: %d"):format(tostring(PB.RushWhy), tostring(PB.Rush),
 				tostring(PB._rushShift), PB.Rushes), Theme.Accent)
 		end)
-		addDropdown(gymPage, "Dribble Mode", { "Spam", "Near defender" }, 1, function(name)
+		addDropdown(pbDribblePage, "Dribble Mode", { "Spam", "Near defender" }, 1, function(name)
 			PB.DribbleMode = name
 		end)
-		addToggle(gymPage, "Dribble Glide", false, function(on)
+		addToggle(pbDribblePage, "Dribble Glide", false, function(on)
 			PB.GlideOn = on
 		end, "when one of your dribble moves starts, adds a fading slide boost in the direction you are moving. Writes velocity only; WalkSpeed is not touched")
-		addSlider(gymPage, "Glide Boost", 5, 60, 30, function(v)
+		addSlider(pbDribblePage, "Glide Boost", 5, 60, 30, function(v)
 			PB.GlideBoost = v
 		end)
-		addSlider(gymPage, "Glide Time (ms)", 150, 900, 400, function(v)
+		addSlider(pbDribblePage, "Glide Time (ms)", 150, 900, 400, function(v)
 			PB.GlideTime = v / 1000
 		end)
-		addButton(gymPage, "Glide Status", function()
+		addButton(pbDribblePage, "Glide Status", function()
 			notify("Glide", ("%s  glides %d  boost %d  time %dms"):format(PB.GlideOn and PB._glideWhy or "off", PB.Glides, PB.GlideBoost,
 				math.floor(PB.GlideTime * 1000)), Theme.Accent)
 		end)
-		addButton(gymPage, "Dribble Status", function()
+		addButton(pbDribblePage, "Dribble Status", function()
 			notify("Dribble", ("%s  |  pick %s  |  path %s  sent %d  game reacted %d  last %s  gate: %s  |  %s"):format(PB.State, PB.LastPick, PB.PathNames[PB._path], PB.Sent,
 				PB.Reacted, PB.LastCombo, PB.canDribble() and "ok" or tostring(PB._why), PB.edgeText()), Theme.Accent)
 		end)
-		addButton(gymPage, "Send Test Move", function()
+		addButton(pbDribblePage, "Send Test Move", function()
 			PB.testMove()
 		end)
-		addButton(gymPage, "Show Space Now", function()
+		addButton(pbDribblePage, "Show Space Now", function()
 			local root = getRoot()
 			if not root then
 				notify("Space", "no character", Theme.Warn)
@@ -24899,24 +24910,24 @@ local buildOK, buildErr = pcall(function()
 				tostring(PB._why)), Theme.Accent)
 		end)
 
-		addSection(gymPage, "player")
+		addSection(pbPlayerPage, "player")
 
-		addToggle(gymPage, "Auto Takeover", false, function(on)
+		addToggle(pbPlayerPage, "Auto Takeover", false, function(on)
 			PB.AutoTakeover = on
 		end, "fires TakeoverActivateEvent as soon as TakeoverReady turns on")
-		addToggle(gymPage, "Clear Client Locks", false, function(on)
+		addToggle(pbPlayerPage, "Clear Client Locks", false, function(on)
 			PB.ClearLocks = on
 		end, "keeps StealSlowed, BumpLocked, AnkleLocked and StealLocked cleared on your character (the server may still enforce them)")
-		addToggle(gymPage, "Highlight Ball Carrier", false, function(on)
+		addToggle(pbPlayerPage, "Highlight Ball Carrier", false, function(on)
 			PB.ESPCarrier = on
 		end, "gold outline on whoever holds the ball on your court")
-		addToggle(gymPage, "Highlight Ball", false, function(on)
+		addToggle(pbPlayerPage, "Highlight Ball", false, function(on)
 			PB.ESPBall = on
 		end, "orange outline on the basketball on your court")
-		addToggle(gymPage, "Highlight Opponents", false, function(on)
+		addToggle(pbPlayerPage, "Highlight Opponents", false, function(on)
 			PB.ESPOpponents = on
 		end, "red outline on opponents on your court")
-		addButton(gymPage, "Activate Takeover Now", function()
+		addButton(pbPlayerPage, "Activate Takeover Now", function()
 			local r = PB.event("TakeoverActivateEvent")
 			if r and LocalPlayer:GetAttribute("TakeoverReady") == true then
 				r:FireServer()
@@ -24926,11 +24937,11 @@ local buildOK, buildErr = pcall(function()
 			end
 		end)
 
-		addSection(gymPage, "mobile actions")
-		addParagraph(gymPage,
+		addSection(pbActionPage, "mobile actions")
+		addParagraph(pbActionPage,
 			"Actions — MobileInput keys (same as on-screen buttons): Shoot E · Block/Dunk Space · Steal R · Post/Guard G · Screen V · Sprint Shift · Takeover T · Hand H · Pass attribute.")
 
-		addToggle(gymPage, "Auto Sprint (Shift)", false, function(on)
+		addToggle(pbActionPage, "Auto Sprint (Shift)", false, function(on)
 			PB.AutoSprint = on
 			if not on and PB._sprintHeld then
 				PB._sprintHeld = false
@@ -24938,101 +24949,101 @@ local buildOK, buildErr = pcall(function()
 			end
 		end, "holds LeftShift through MobileInput while you have the ball and are moving")
 
-		addToggle(gymPage, "Auto Pass (when ready)", false, function(on)
+		addToggle(pbActionPage, "Auto Pass (when ready)", false, function(on)
 			PB.AutoPass = on
 		end, "increments MobilePassTap when MobilePassReady is true — game decides the pass target")
 
-		addToggle(gymPage, "Auto Post Up", false, function(on)
+		addToggle(pbActionPage, "Auto Post Up", false, function(on)
 			PB.AutoPost = on
 		end, "taps G when a defender is within ~5.5 studs and you have the ball")
 
-		addToggle(gymPage, "Auto Hand Switch", false, function(on)
+		addToggle(pbActionPage, "Auto Hand Switch", false, function(on)
 			PB.AutoHand = on
 		end, "taps H when someone is within ~4.5 studs while you hold the ball")
 
-		addToggle(gymPage, "Auto Screen (off-ball)", false, function(on)
+		addToggle(pbActionPage, "Auto Screen (off-ball)", false, function(on)
 			PB.AutoScreen = on
 		end, "when you do not have the ball, taps V near a teammate who does")
 
-		addToggle(gymPage, "Mobile Defense Keys", true, function(on)
+		addToggle(pbActionPage, "Mobile Defense Keys", true, function(on)
 			PB.MobileDefense = on
 		end, "also fires Steal R and Block Space through MobileInput (on top of remotes/attributes)")
 
-		addToggle(gymPage, "Takeover Also Taps T", true, function(on)
+		addToggle(pbActionPage, "Takeover Also Taps T", true, function(on)
 			PB.TakeoverKey = on
 		end, "when Auto Takeover fires the remote, also taps T the same way mobile does")
 
-		addToggle(gymPage, "Mute Footsteps", false, function(on)
+		addToggle(pbActionPage, "Mute Footsteps", false, function(on)
 			PB.NoFootsteps = on
 			PB.muteFootsteps(on)
 		end, "zeros local foot / step / run sounds on your character only")
 
-		addToggle(gymPage, "Perfect Release Assist", false, function(on)
+		addToggle(pbActionPage, "Perfect Release Assist", false, function(on)
 			PB.PerfectRelease = on
 		end, "on Release override, aims closer to the center of the green window")
 
-		addButton(gymPage, "Tap Steal (R)", function()
+		addButton(pbActionPage, "Tap Steal (R)", function()
 			PB.mobileTap(Enum.KeyCode.R, 0.05)
 			notify("Mobile", "Steal R", Theme.Accent)
 		end)
-		addButton(gymPage, "Tap Block (Space)", function()
+		addButton(pbActionPage, "Tap Block (Space)", function()
 			PB.mobileTap(Enum.KeyCode.Space, 0.05)
 			notify("Mobile", "Block Space", Theme.Accent)
 		end)
-		addButton(gymPage, "Tap Takeover (T)", function()
+		addButton(pbActionPage, "Tap Takeover (T)", function()
 			PB.mobileTap(Enum.KeyCode.T, 0.05)
 			notify("Mobile", "Takeover T", Theme.Accent)
 		end)
 
-		addSection(gymPage, "court edge")
+		addSection(pbDribblePage, "court edge")
 
-		addToggle(gymPage, "Stay In Bounds", true, function(on)
+		addToggle(pbDribblePage, "Stay In Bounds", true, function(on)
 			PB.BoundsGuard = on
 		end, "Steer To Open Space, Dribble Glide and Auto Dribble's moves all stay off the court edge: steering never picks a spot near a sideline or baseline, a glide is not boosted toward one, and moves pause while you walk toward one. Reads the game's own CourtBounds parts")
-		addToggle(gymPage, "Keep Me In Bounds (manual)", false, function(on)
+		addToggle(pbDribblePage, "Keep Me In Bounds (manual)", false, function(on)
 			PB.EdgeManual = on
 		end, "also trims your own walking direction near a court edge while you hold the ball, so you cannot walk out by accident")
-		addSlider(gymPage, "Edge Margin", 2, 10, 5, function(v)
+		addSlider(pbDribblePage, "Edge Margin", 2, 10, 5, function(v)
 			PB.EdgeMargin = math.floor(v + 0.5)
 		end)
-		addButton(gymPage, "Bounds Status", function()
+		addButton(pbDribblePage, "Bounds Status", function()
 			notify("Bounds", PB.edgeText(), Theme.Accent)
 		end)
 
-		addSection(gymPage, "auto shoot")
+		addSection(pbShootPage, "auto shoot")
 
-		addToggle(gymPage, "Auto Shoot When Open", false, function(on)
+		addToggle(pbShootPage, "Auto Shoot When Open", false, function(on)
 			PB.AutoShoot = on
 			if not on and PB._shoot then
 				PB.shootFinish(os.clock(), "turned off")
 			end
 		end, "while you hold the ball inside Shoot Range and nobody is within Open Distance (now or half a second from now), it holds the shoot key and lets go inside the green window. Works with Auto Dribble: the moves keep playing until you are open, then the shot takes over and the moves pause until it is out")
-		addSlider(gymPage, "Open Distance", 3, 15, 7, function(v)
+		addSlider(pbShootPage, "Open Distance", 3, 15, 7, function(v)
 			PB.OpenDist = v
 		end)
-		addToggle(gymPage, "Create Separation When Contested", true, function(on)
+		addToggle(pbShootPage, "Create Separation When Contested", true, function(on)
 			PB.Separation = on
 			notify("Separation", on and "contested: it stops the play, walks away from the defender and uses escape moves until there is room" or "off", Theme.Accent)
 		end, "Needs Auto Dribble. Uses the higher of our estimate and the game's own ContestScore on you")
 
-		addSlider(gymPage, "Separation Trigger (%)", 10, 90, 40, function(v)
+		addSlider(pbShootPage, "Separation Trigger (%)", 10, 90, 40, function(v)
 			PB.SepTrigger = math.floor(v + 0.5)
 		end)
 
-		addSlider(gymPage, "Separation Gap (studs)", 1.5, 8, 3.5, function(v)
+		addSlider(pbShootPage, "Separation Gap (studs)", 1.5, 8, 3.5, function(v)
 			PB.SepGap = v
 		end)
 
-		addSlider(gymPage, "Max Contest To Shoot (%)", 0, 100, 40, function(v)
+		addSlider(pbShootPage, "Max Contest To Shoot (%)", 0, 100, 40, function(v)
 			PB.ShootMaxContest = math.floor(v + 0.5)
 		end)
-		addSlider(gymPage, "Shoot Range", 10, 45, 26, function(v)
+		addSlider(pbShootPage, "Shoot Range", 10, 45, 26, function(v)
 			PB.ShootRange = v
 		end)
-		addSlider(gymPage, "Shoot Cooldown (s)", 0.8, 4, 1.5, function(v)
+		addSlider(pbShootPage, "Shoot Cooldown (s)", 0.8, 4, 1.5, function(v)
 			PB.ShootCooldown = v
 		end)
-		addButton(gymPage, "Auto Shoot Status", function()
+		addButton(pbShootPage, "Auto Shoot Status", function()
 			local char, root = LocalPlayer.Character, getRoot()
 			local gd = char and root and PB.goalDist(char, root.Position)
 			local open, nearest = false, nil
@@ -25045,21 +25056,21 @@ local buildOK, buildErr = pcall(function()
 				okS and "ok" or whyS), Theme.Accent)
 		end)
 
-		addSection(gymPage, "live")
+		addSection(pbVisualPage, "live")
 
-		addToggle(gymPage, "Contest Indicator", false, function(on)
+		addToggle(pbVisualPage, "Contest Indicator", false, function(on)
 			PB.ContestOn = on
 			if not on then
 				PB.contestDestroy()
 			end
 		end, "text over your head: how contested a shot from where you stand would be, green at 0% to red at 100%, plus your nearest defenders with their distance and how much each one adds. It is an estimate from the game's own contest distances, not the server's exact number")
-		addButton(gymPage, "Contest Status", function()
+		addButton(pbVisualPage, "Contest Status", function()
 			notify("Contest", ("%s  |  overlay %s%s  |  on: %s"):format(tostring(PB._contestWhy), PB._cbb and PB._cbb.Parent and "created in " or "not created", PB._cbb and PB._cbb.Parent and PB._cbb.Parent.Name or "", tostring(PB.ContestOn)), Theme.Accent)
 		end)
-		addSlider(gymPage, "Defenders Shown", 1, 3, 2, function(v)
+		addSlider(pbVisualPage, "Defenders Shown", 1, 3, 2, function(v)
 			PB.ContestShown = math.floor(v + 0.5)
 		end)
-		addToggle(gymPage, "Live HUD", false, function(on)
+		addToggle(pbVisualPage, "Live HUD", false, function(on)
 			PB.HudOn = on
 			if on then
 				PB.hudBuild()
@@ -25067,44 +25078,44 @@ local buildOK, buildErr = pcall(function()
 				PB.hudDestroy()
 			end
 		end, "a small draggable panel: meter value and green window, your last release, the server's verdict on each shot, green count, dribble status, stamina and takeover")
-		addButton(gymPage, "Shot Stats", function()
+		addButton(pbVisualPage, "Shot Stats", function()
 			notify("Shot Stats", PB.statsText(), Theme.Accent)
 		end)
-		addButton(gymPage, "Reset Shot Stats", function()
+		addButton(pbVisualPage, "Reset Shot Stats", function()
 			PB.Stats = { total = 0, greens = 0, byMethod = {}, byShot = {}, byContest = {} }
 			PB.LastShot = "no shot seen yet"
 			notify("Shot Stats", "cleared", Theme.Accent)
 		end)
-		addButton(gymPage, "Run Self-Test", function()
+		addButton(pbVisualPage, "Run Self-Test", function()
 			PB.selfTest()
 		end)
 
-		addSection(gymPage, "passing")
+		addSection(pbPlayerPage, "passing")
 
-		addToggle(gymPage, "Smart Pass", false, function(on)
+		addToggle(pbPlayerPage, "Smart Pass", false, function(on)
 			PB.SmartPass = on
 		end, "press the Smart Pass key while you have the ball: passes to the most open teammate, skipping anyone with a defender on the lane. Uses the game's own pass keys 1, 2 and 3")
-		addKeybind(gymPage, "Smart Pass Key", PB.PassKey, function(key)
+		addKeybind(pbPlayerPage, "Smart Pass Key", PB.PassKey, function(key)
 			PB.PassKey = key
 		end)
-		addSlider(gymPage, "Pass Range", 15, 80, 45, function(v)
+		addSlider(pbPlayerPage, "Pass Range", 15, 80, 45, function(v)
 			PB.PassRange = v
 		end)
-		addButton(gymPage, "Pass Now", function()
+		addButton(pbPlayerPage, "Pass Now", function()
 			local okc, ok, info = pcall(PB.smartPass)
 			notify("Smart Pass", okc and tostring(info) or tostring(ok), okc and ok and Theme.Good or Theme.Warn)
 		end)
 
-		addSection(gymPage, "rebound")
+		addSection(pbPlayerPage, "rebound")
 
-		addToggle(gymPage, "Rebound Assist", false, function(on)
+		addToggle(pbPlayerPage, "Rebound Assist", false, function(on)
 			PB.ReboundAssist = on
 			PB._reGoal = nil
 		end, "after a shot, runs to where the ball will come down and jumps when it is inside the game's own rebound reach. W A S D takes over")
 
-		addSection(gymPage, "state")
+		addSection(pbHomePage, "state")
 
-		addButton(gymPage, "Show Live Values", function()
+		addButton(pbHomePage, "Show Live Values", function()
 			local MC = PB.player("MeterController")
 			local char = LocalPlayer.Character
 			notify("Green", (PB.report()), Theme.Accent)
@@ -25120,8 +25131,8 @@ local buildOK, buildErr = pcall(function()
 				Theme.Accent)
 		end)
 
-		addSection(gymPage, "notes")
-		addParagraph(gymPage,
+		addSection(pbHomePage, "notes")
+		addParagraph(pbHomePage,
 			"Built from the real decompiled scripts of this game. The green window is BaseGreenWindow (8) times your window factor, " ..
 			"and the meter sweeps it in roughly 30 milliseconds, so the stop has to land on the right frame. " ..
 			"Natural stop ends the meter yourself inside the window. Game assist raises the same flag the game's own green assist uses " ..
