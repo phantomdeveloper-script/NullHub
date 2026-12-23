@@ -46,7 +46,11 @@ local Theme = {
 	Warm         = Color3.fromRGB(251, 191, 36),
 }
 
-local NH = {}
+local NH = {
+	ActiveMode = nil,
+	hubParent = nil,
+	SelectedMode = nil,
+}
 
 -- One shared remote hook for the whole hub. Every feature that rewrites an outgoing FireServer registers a handler here,
 -- so there is a single footprint instead of one hook per feature, and nothing is installed until a feature needs it.
@@ -499,7 +503,7 @@ function NH.Config.build()
 	return {
 		version = 2,
 		name = NH.Config.active or "default",
-		mode = NH.ActiveMode,
+		mode = rawget(NH, "ActiveMode"),
 		placeId = game.PlaceId,
 		savedAt = os.time(),
 		State = NH_cfgSerialize(State),
@@ -7872,10 +7876,16 @@ function NH.PB.guardPick()
 		pick.toward = toward
 	end
 	pick.driving = driving
-	if #list < 2 or (carrier and (carrier.plr == cur.plr or driving)) then
-		pick.mode = "carrier"
+	-- default: stay on nearest opponent ("man"). only help the ball when they drive/shoot or it's 1v1.
+	if PB.GuardMatchup then
+		if carrier and (carrier.plr == cur.plr or driving or #list < 2) then
+			pick.mode = "carrier"
+		else
+			pick.mode = "man"
+		end
 	else
-		pick.mode = "man"
+		-- legacy "only ball carrier" mode when matchup is off
+		pick.mode = carrier and "carrier" or "man"
 	end
 	return pick
 end
@@ -11243,15 +11253,18 @@ function NH.PB.step()
 		LocalPlayer:SetAttribute("MobileBlockTap", (tonumber(LocalPlayer:GetAttribute("MobileBlockTap")) or 0) + 1)
 	end
 
+	-- Auto Guard: nearest opponent on the other team (not only the ball carrier)
 	if PB.AutoGuard and now - PB.LastGuard > 0.25 then
 		if char and not char:FindFirstChild("MainMotor") and char:GetAttribute("IsGuarding") ~= true
 			and not char:GetAttribute("AnkleLocked") and not char:GetAttribute("BlockLocked") then
-			local holder = PB.nearestHolder(math.min(guardReach, 36))
-			-- the game's guard only ever locks onto the carrier, so it is only engaged when the carrier is the target
-			local onCarrier = not PB.GuardMatchup or PB.guardPick().mode == "carrier"
-			if holder and onCarrier then
+			local pick = PB.guardPick()
+			local targetPlr = pick.man or (pick.carrier and pick.carrier.plr)
+			local thrp = pick.manHrp or (pick.carrier and pick.carrier.hrp)
+			local root = getRoot()
+			local inRange = thrp and root and PB.flat(thrp.Position - root.Position).Magnitude <= math.min(guardReach, 36)
+			if targetPlr and inRange then
 				PB.LastGuard = now
-				LocalPlayer:SetAttribute("CheckGuardUntil", workspace:GetServerTimeNow() + (PB.GuardMatchup and math.min(PB.GuardHold, 3) or PB.GuardHold))
+				LocalPlayer:SetAttribute("CheckGuardUntil", workspace:GetServerTimeNow() + math.min(PB.GuardHold or 8, 4))
 			end
 		end
 	end
@@ -24441,24 +24454,22 @@ local buildOK, buildErr = pcall(function()
 		local PB = NH.PB
 		addParagraph(gymPage, "Use the category pills under the title (Shooting · Dribble · Defense · Actions · …) to filter. Every toggle has a short description under the name. Controller: shoot X · sprint R2 · stick to move.")
 		-- remember every control on this page by its name so the preset can move the real switches
-		local addToggle = (function(orig)
-			return function(page, name, ...)
-				local ctl = orig(page, name, ...)
-				if page == gymPage then
-					PB._ui[name] = ctl
-				end
-				return ctl
+		-- explicit arity (no vararg wrappers) — some executors reject ... wrappers as "argument count mismatch"
+		local _addToggle, _addSlider = addToggle, addSlider
+		local function addToggle(page, name, default, callback, description)
+			local ctl = _addToggle(page, name, default, callback, description)
+			if page == gymPage and name then
+				PB._ui[name] = ctl
 			end
-		end)(addToggle)
-		local addSlider = (function(orig)
-			return function(page, name, ...)
-				local ctl = orig(page, name, ...)
-				if page == gymPage then
-					PB._ui[name] = ctl
-				end
-				return ctl
+			return ctl
+		end
+		local function addSlider(page, name, minV, maxV, default, callback)
+			local ctl = _addSlider(page, name, minV, maxV, default, callback)
+			if page == gymPage and name then
+				PB._ui[name] = ctl
 			end
-		end)(addSlider)
+			return ctl
+		end
 
 		addSection(gymPage, "preset")
 		addParagraph(gymPage, "Quick start — one click enables a tuned 1v1 set. Use category pills after to fine-tune.")
@@ -24583,13 +24594,13 @@ local buildOK, buildErr = pcall(function()
 		addSection(gymPage, "defense")
 		addParagraph(gymPage, "Defense — guard, block, steal, contest. Range expanders only widen *client* detection (how far the hub looks / fires); the server still validates real reach.")
 
-		addToggle(gymPage, "Auto Guard Ball Carrier", false, function(on)
+		addToggle(gymPage, "Auto Guard Nearest Opponent", false, function(on)
 			PB.AutoGuard = on
-		end, "guards the nearest opponent holding the ball (never a teammate)")
-		addToggle(gymPage, "Guard Closest Player (2v2 / 3v3)", true, function(on)
+		end, "locks the game's guard onto the nearest player who is NOT on your team (never teammates). works even when they do not have the ball")
+		addToggle(gymPage, "Help On Ball (switch to carrier when they drive)", true, function(on)
 			PB.GuardMatchup = on
 			PB._man, PB._manCand, PB._gp = nil, nil, nil
-		end, "with Auto Guard on and two or more opponents, you guard the opponent closest to you (sticky) and shadow him goal-side instead of chasing whoever has the ball. When your man has the ball, or the carrier is running at the hoop you defend or shooting, it switches to the carrier and the game's guard takes over. In 1v1 it always guards the carrier")
+		end, "ON: stay on nearest opponent, only switch to the ball carrier when they drive/shoot or it's 1v1. OFF: only guard whoever has the ball")
 		addSlider(gymPage, "Drive Switch Speed", 4, 14, 8, function(v)
 			PB.DriveSpeed = v
 		end)
