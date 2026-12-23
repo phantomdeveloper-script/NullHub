@@ -7230,8 +7230,8 @@ function NH.PB.green()
 			if not (c and c:GetAttribute("IsShooting") == true and c:GetAttribute("ShotReleased") ~= true) then
 				return false
 			end
-			if UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.ButtonX) then
-				return false -- still holding, so this stop is not the key release
+			if NH.PB.shootHeld() then
+				return false -- still holding (E or controller X), so this stop is not the key release
 			end
 			if not MC.IsMoving() then
 				return false
@@ -7281,7 +7281,7 @@ function NH.PB.green()
 	-- froze the meter below the zone while you are not holding the key, start it again and let it finish the sweep
 	if PB.HoldThrough and method == "Natural stop" and not MC.IsMoving() and MC.GetValue() < lower
 		and MC.GetStartedAt() > 0 and not MC.IsCancelledEarly()
-		and not (UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.ButtonX)) then
+		and not NH.PB.shootHeld() then
 		MC.StartMoving()
 		PB.Resumed = (PB.Resumed or 0) + 1
 	end
@@ -7475,8 +7475,7 @@ function NH.PB.guardOffBall(pick)
 	if not (char and hum and root) or char:GetAttribute("BlockLocked") == true or char:GetAttribute("AnkleLocked") then
 		return
 	end
-	if PB.ManualOverride and (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.A)
-		or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.D)) then
+	if PB.ManualOverride and PB.moveHeld() then
 		return
 	end
 	local mh = pick.manHrp
@@ -7567,9 +7566,8 @@ function NH.PB.guardMove()
 		gv.carrier = nil
 		return
 	end
-	if PB.ManualOverride and (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.A)
-		or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.D)) then
-		return -- you are steering yourself
+	if PB.ManualOverride and PB.moveHeld() then
+		return -- you are steering yourself (keyboard or left stick)
 	end
 	local G = PB.player("GuardingClient")
 	local hrp = G and G.GetTarget and G.GetTarget()
@@ -7819,21 +7817,115 @@ NH.PB.MoveVel = {
 	CrossoverBackwardL = { 16, -8 }, BehindTheBackBackwardL = { 14, -8 }, BackHesiL = { 9, -8 },
 }
 
--- sprint: LeftShift or the right trigger (what the game's own handler watches). forward / back: the move stick against the camera,
--- same thresholds as isHoldingForward / isHoldingBackward. front: your velocity points where you face (the game's "Front" state)
-function NH.PB.sprintState()
-	local hum, root = getHumanoid(), getRoot()
-	local sprint = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
-	if not sprint then
-		local ok, states = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
-		if ok and type(states) == "table" then
-			for _, st in ipairs(states) do
-				if st.KeyCode == Enum.KeyCode.ButtonR2 and st.Position.Z > 0.2 then
-					sprint = true
+-- controller + keyboard helpers (Precise Basketball binds: shoot X, sprint R2, move left stick)
+function NH.PB.gamepadDown(code)
+	local ok, down = pcall(function()
+		return UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, code)
+	end)
+	if ok and down then
+		return true
+	end
+	-- also try Gamepad2..4 in case the pad isn't slot 1
+	for _, pad in ipairs({ Enum.UserInputType.Gamepad2, Enum.UserInputType.Gamepad3, Enum.UserInputType.Gamepad4 }) do
+		local okp, downp = pcall(function()
+			return UserInputService:IsGamepadButtonDown(pad, code)
+		end)
+		if okp and downp then
+			return true
+		end
+	end
+	local ok2, states = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
+	if ok2 and type(states) == "table" then
+		for _, st in ipairs(states) do
+			if st.KeyCode == code then
+				if st.UserInputState == Enum.UserInputState.Begin or st.UserInputState == Enum.UserInputState.Change then
+					return true
+				end
+				if typeof(st.Position) == "Vector3" and st.Position.Magnitude > 0.45 then
+					return true
 				end
 			end
 		end
 	end
+	return false
+end
+
+function NH.PB.stickMoving(dead)
+	dead = dead or 0.22
+	local ok, states = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
+	if ok and type(states) == "table" then
+		for _, st in ipairs(states) do
+			if st.KeyCode == Enum.KeyCode.Thumbstick1 and typeof(st.Position) == "Vector3" then
+				local p = st.Position
+				if math.sqrt(p.X * p.X + p.Y * p.Y) >= dead then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function NH.PB.moveHeld()
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.A)
+		or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.D) then
+		return true
+	end
+	return NH.PB.stickMoving(0.22)
+end
+
+function NH.PB.shootHeld()
+	-- keyboard E or controller X (standard Precise Basketball bind)
+	return UserInputService:IsKeyDown(Enum.KeyCode.E)
+		or UserInputService:IsKeyDown(Enum.KeyCode.ButtonX)
+		or NH.PB.gamepadDown(Enum.KeyCode.ButtonX)
+end
+
+function NH.PB.sprintHeld()
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+		return true
+	end
+	if NH.PB.gamepadDown(Enum.KeyCode.ButtonR2) then
+		return true
+	end
+	local ok, states = pcall(UserInputService.GetGamepadState, UserInputService, Enum.UserInputType.Gamepad1)
+	if ok and type(states) == "table" then
+		for _, st in ipairs(states) do
+			if st.KeyCode == Enum.KeyCode.ButtonR2 and typeof(st.Position) == "Vector3" and st.Position.Z > 0.2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- shoot press that works for keyboard E and controller X
+function NH.PB.shootDown()
+	local PB = NH.PB
+	local ok = PB.keyDown(Enum.KeyCode.E)
+	-- also mirror to ButtonX so the game's gamepad path lights up
+	pcall(function()
+		PB.keyDown(Enum.KeyCode.ButtonX)
+	end)
+	return ok or UserInputService:IsKeyDown(Enum.KeyCode.E) or PB.shootHeld()
+end
+
+function NH.PB.shootUp()
+	local PB = NH.PB
+	pcall(function()
+		PB.keyUp(Enum.KeyCode.E)
+	end)
+	pcall(function()
+		PB.keyUp(Enum.KeyCode.ButtonX)
+	end)
+	PB._holdE = false
+end
+
+-- sprint: LeftShift or the right trigger (what the game's own handler watches). forward / back: the move stick against the camera,
+-- same thresholds as isHoldingForward / isHoldingBackward. front: your velocity points where you face (the game's "Front" state)
+function NH.PB.sprintState()
+	local hum, root = getHumanoid(), getRoot()
+	local sprint = NH.PB.sprintHeld()
 	local fwd, back, front = false, false, false
 	local cam = workspace.CurrentCamera
 	if hum and cam then
@@ -9299,8 +9391,7 @@ function NH.PB.dribbleMove()
 	if not (char and hum and root) or char:GetAttribute("IsGuarding") == true then
 		return
 	end
-	if PB.ManualOverride and (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.A)
-		or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.D)) then
+	if PB.ManualOverride and PB.moveHeld() then
 		return
 	end
 	local dir = pick.dir
@@ -9754,8 +9845,7 @@ function NH.PB.reboundMove()
 	if not (root and hum) then
 		return
 	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.A)
-		or UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.D) then
+	if PB.moveHeld() then
 		return
 	end
 	local d = PB.flat(goal - root.Position)
@@ -9898,8 +9988,17 @@ end
 -- Auto shoot when open: holds the shoot key, releases it inside the green window
 ------------------------------------------------------------------
 -- hold / release one key through the same input path Auto Dribble uses
+function NH.PB.inputTypeFor(code)
+	local n = tostring(code and code.Name or code or "")
+	if string.find(n, "Button", 1, true) or string.find(n, "Thumbstick", 1, true) then
+		return Enum.UserInputType.Gamepad1
+	end
+	return Enum.UserInputType.Keyboard
+end
+
 function NH.PB.keyDown(code)
 	local PB = NH.PB
+	local uit = PB.inputTypeFor(code)
 	if PB._path == 1 then
 		local MI = PB.load("Modules", "MobileInput")
 		return MI ~= nil and type(MI.MobilePress) == "function" and (pcall(MI.MobilePress, code))
@@ -9909,11 +10008,12 @@ function NH.PB.keyDown(code)
 		end))
 	end
 	return type(firesignal) == "function" and (pcall(firesignal, UserInputService.InputBegan,
-		{ Position = Vector3.new(), Delta = Vector3.new(), KeyCode = code, UserInputType = Enum.UserInputType.Keyboard, UserInputState = Enum.UserInputState.Begin }, false))
+		{ Position = Vector3.new(), Delta = Vector3.new(), KeyCode = code, UserInputType = uit, UserInputState = Enum.UserInputState.Begin }, false))
 end
 
 function NH.PB.keyUp(code)
 	local PB = NH.PB
+	local uit = PB.inputTypeFor(code)
 	if PB._path == 1 then
 		local MI = PB.load("Modules", "MobileInput")
 		return MI ~= nil and type(MI.MobileRelease) == "function" and (pcall(MI.MobileRelease, code))
@@ -9923,7 +10023,7 @@ function NH.PB.keyUp(code)
 		end))
 	end
 	return type(firesignal) == "function" and (pcall(firesignal, UserInputService.InputEnded,
-		{ Position = Vector3.new(), Delta = Vector3.new(), KeyCode = code, UserInputType = Enum.UserInputType.Keyboard, UserInputState = Enum.UserInputState.End }, false))
+		{ Position = Vector3.new(), Delta = Vector3.new(), KeyCode = code, UserInputType = uit, UserInputState = Enum.UserInputState.End }, false))
 end
 
 -- flat distance from a position to the hoop being attacked
@@ -9971,8 +10071,7 @@ end
 function NH.PB.shootFinish(now, why, cool)
 	local PB = NH.PB
 	if PB._holdE then
-		PB.keyUp(Enum.KeyCode.E)
-		PB._holdE = false
+		PB.shootUp()
 	end
 	PB._shoot = nil
 	PB._shootCool = now + (cool or PB.ShootCooldown)
@@ -10148,13 +10247,13 @@ function NH.PB.shootStep(now)
 		return
 	end
 	PB._shootGo, PB._shootWhy = true, "open and in range"
-	if PB.keyDown(Enum.KeyCode.E) then
+	if PB.shootDown() then
 		PB._holdE = true
 		PB._shoot = { t0 = now }
 		PB.LastAutoShoot = ("%s from %.0f studs"):format(sb and "step-back shot" or "shooting, open", gd)
 		PB._sbGo = nil
 	else
-		PB.LastAutoShoot = "could not send the shoot key"
+		PB.LastAutoShoot = "could not send shoot (E / controller X)"
 		PB._shootCool = now + 2
 	end
 end
@@ -23586,6 +23685,7 @@ local buildOK, buildErr = pcall(function()
 	if SelectedMode == "Precise Basketball" and gymPage then
 	local okBlock, errBlock = pcall(function()
 		local PB = NH.PB
+		addParagraph(gymPage, "Controller: shoot = X · sprint = R2 · move = left stick. Manual override, auto-green hold, and guard yield all respect the stick/buttons — not keyboard-only.")
 		-- remember every control on this page by its name so the preset can move the real switches
 		local addToggle = (function(orig)
 			return function(page, name, ...)
