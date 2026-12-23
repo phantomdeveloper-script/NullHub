@@ -1,3 +1,6 @@
+-- NullHub build 2026-12-22g | if this print never shows, you are not running this file
+print("[NullHub] 2026-12-22g loaded")
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -46,16 +49,29 @@ local Theme = {
 	Warm         = Color3.fromRGB(251, 191, 36),
 }
 
-local NH = {
+-- strict executors error on missing keys; soft tables return nil instead of throwing
+local function softTable(t)
+	return setmetatable(t or {}, {
+		__index = function()
+			return nil
+		end,
+	})
+end
+
+local NH = softTable({
 	ActiveMode = nil,
 	hubParent = nil,
 	SelectedMode = nil,
-}
+	PB = softTable({}), -- filled later
+	Config = softTable({}),
+	Hook = softTable({ mode = "Function", state = nil, why = "not installed yet" }),
+	clipError = nil,
+})
 
 -- One shared remote hook for the whole hub. Every feature that rewrites an outgoing FireServer registers a handler here,
 -- so there is a single footprint instead of one hook per feature, and nothing is installed until a feature needs it.
 -- "Function" mode hooks the RemoteEvent.FireServer function itself and never touches the __namecall metamethod.
-NH.Hook = { handlers = {}, mode = "Function", state = nil, why = "not installed yet" }
+NH.Hook = softTable({ handlers = {}, mode = "Function", state = nil, why = "not installed yet" })
 
 function NH.Hook.route(self, ...)
 	local H = NH.Hook
@@ -214,7 +230,7 @@ function NH.themeRecolor(root, old)
 	local props = { "BackgroundColor3", "TextColor3", "ImageColor3", "ScrollBarImageColor3", "PlaceholderColor3" }
 	local n = 0
 	for _, d in ipairs(root:GetDescendants()) do
-		n += 1
+		n = n + 1
 		if n % 500 == 0 then
 			task.wait()
 		end
@@ -286,7 +302,7 @@ function NH.glassApply(root, level)
 				d:SetAttribute("GlassBase", orig)
 			end
 			d.BackgroundTransparency = math.max(orig, t)
-			n += 1
+			n = n + 1
 		end
 	end
 	visit(root)
@@ -357,6 +373,7 @@ NH.Config = {
 	active = "default",
 	list = {},
 }
+setmetatable(NH.Config, { __index = function() return nil end })
 
 local function NH_cfgSanitizeName(name)
 	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -442,21 +459,21 @@ local function NH_cfgMerge(dst, src)
 		if dst[k] == nil then
 			-- unknown key on this build — ignore so foreign configs don't pollute State
 		elseif type(dst[k]) == "table" and type(v) == "table" and not v.__t then
-			n += NH_cfgMerge(dst[k], v)
+			n = n + NH_cfgMerge(dst[k], v)
 		else
 			local dv = NH_cfgDeserialize(v)
 			if typeof(dst[k]) == typeof(dv) or dst[k] == nil then
 				dst[k] = dv
-				n += 1
+				n = n + 1
 			elseif type(dst[k]) == "number" and type(dv) == "number" then
 				dst[k] = dv
-				n += 1
+				n = n + 1
 			elseif type(dst[k]) == "boolean" and type(dv) == "boolean" then
 				dst[k] = dv
-				n += 1
+				n = n + 1
 			elseif type(dst[k]) == "string" and type(dv) == "string" then
 				dst[k] = dv
-				n += 1
+				n = n + 1
 			end
 		end
 	end
@@ -465,10 +482,11 @@ end
 
 local function NH_cfgPackPB()
 	local out = {}
-	if type(NH.PB) ~= "table" then
+	local pb = rawget(NH, "PB")
+	if type(pb) ~= "table" then
 		return out
 	end
-	for k, v in pairs(NH.PB) do
+	for k, v in pairs(pb) do
 		if type(k) == "string" and string.sub(k, 1, 1) ~= "_" then
 			local tv = type(v)
 			if tv == "boolean" or tv == "number" or tv == "string" then
@@ -480,18 +498,19 @@ local function NH_cfgPackPB()
 end
 
 local function NH_cfgApplyPB(src)
-	if type(src) ~= "table" or type(NH.PB) ~= "table" then
+	local pb = rawget(NH, "PB")
+	if type(src) ~= "table" or type(pb) ~= "table" then
 		return 0
 	end
 	local n = 0
 	for k, v in pairs(src) do
-		if type(k) == "string" and string.sub(k, 1, 1) ~= "_" and NH.PB[k] ~= nil then
-			local cur = NH.PB[k]
+		if type(k) == "string" and string.sub(k, 1, 1) ~= "_" and rawget(pb, k) ~= nil then
+			local cur = rawget(pb, k)
 			local tv = type(cur)
 			if tv == "boolean" or tv == "number" or tv == "string" then
 				if type(v) == tv then
-					NH.PB[k] = v
-					n += 1
+					pb[k] = v
+					n = n + 1
 				end
 			end
 		end
@@ -523,10 +542,10 @@ function NH.Config.apply(data)
 	end
 	local applied = 0
 	if type(data.State) == "table" then
-		applied += NH_cfgMerge(State, data.State)
+		applied = applied + NH_cfgMerge(State, data.State)
 	else
 		-- legacy flat configs / partial shares
-		applied += NH_cfgMerge(State, data)
+		applied = applied + NH_cfgMerge(State, data)
 	end
 	if type(data.Binds) == "table" then
 		for name, keyName in pairs(data.Binds) do
@@ -534,13 +553,13 @@ function NH.Config.apply(data)
 				local key = Enum.KeyCode[keyName]
 				if key then
 					Binds[name] = key
-					applied += 1
+					applied = applied + 1
 				end
 			end
 		end
 	end
 	if type(data.PB) == "table" then
-		applied += NH_cfgApplyPB(data.PB)
+		applied = applied + NH_cfgApplyPB(data.PB)
 	end
 	if type(data.HookMode) == "string" and NH.Hook then
 		NH.Hook.mode = data.HookMode
@@ -980,7 +999,7 @@ local function makeEntry(model, humanoid, displayName)
 	end
 	local count = 0
 	for _ in pairs(espEntries) do
-		count += 1
+		count = count + 1
 	end
 	if count >= ESP_MAX_ENTRIES then
 		return
@@ -1231,7 +1250,7 @@ local function lootScan()
 			lootHighlights[target] = hl
 			local count = 0
 			for _ in pairs(lootHighlights) do
-				count += 1
+				count = count + 1
 			end
 			if count >= LOOT_CAP then
 				break
@@ -1410,7 +1429,7 @@ function SkillKit.SpendAll(notifyFn)
 					("server rejected %s — stopping"):format(tostring(pick.Def.id)), Theme.Warn)
 				break
 			end
-			unlocked += 1
+			unlocked = unlocked + 1
 			task.wait(0.25)
 		end
 		SkillKit.busy = false
@@ -1439,7 +1458,7 @@ function SkillKit.RefundAll(notifyFn)
 			if not fireRefund(id) then
 				break
 			end
-			refunded += 1
+			refunded = refunded + 1
 			task.wait(0.25)
 		end
 		SkillKit.busy = false
@@ -1530,7 +1549,7 @@ function rfBallScan()
 			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 			hl.Parent = part
 			RFKit.Highlights[part] = hl
-			count += 1
+			count = count + 1
 		end
 	end
 end
@@ -1788,11 +1807,11 @@ RunService.Heartbeat:Connect(function()
 			local right = cam.CFrame.RightVector
 			local flatRight = Vector3.new(right.X, 0, right.Z)
 			flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or Vector3.new()
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += flat end
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= flat end
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += flatRight end
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= flatRight end
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + flat end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - flat end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + flatRight end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - flatRight end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
 		end
 	end
 
@@ -2085,9 +2104,9 @@ do
 		if remote and remote:IsA("RemoteEvent") then
 			remote.OnClientEvent:Connect(function(first)
 				if type(first) == "number" then
-					RFKit[field] += first
+					RFKit[field] = RFKit[field] + first
 				else
-					RFKit[field] += 1
+					RFKit[field] = RFKit[field] + 1
 				end
 				RFKit.Refresh()
 			end)
@@ -2595,13 +2614,13 @@ RunService.Heartbeat:Connect(function(dt)
 			humanoid.PlatformStand = true
 			local cam = workspace.CurrentCamera
 			local move = Vector3.new()
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += cam.CFrame.LookVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= cam.CFrame.LookVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= cam.CFrame.RightVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += cam.CFrame.RightVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + cam.CFrame.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - cam.CFrame.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - cam.CFrame.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + cam.CFrame.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0, 1, 0) end
 			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
-				move -= Vector3.new(0, 1, 0)
+				move = move - Vector3.new(0, 1, 0)
 			end
 			if move.Magnitude > 0.01 then
 				move = move.Unit * FabKit.FlySpeed
@@ -2787,7 +2806,7 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
-local MMAKit = {
+local MMAKit = softTable({
 	PunchFarm = false,
 	NeverKO = false,
 	AutoGetUp = false,
@@ -2850,7 +2869,10 @@ local MMAKit = {
 	_sizeApplied = false,
 	_savedScale = nil,
 	_savedPartSizes = nil,
-}
+	_lastGrappleFire = 0,
+	_lastHit = 0,
+	_lastSizePin = 0,
+})
 
 
 
@@ -3441,7 +3463,7 @@ local function mmaScanESP()
 			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 			hl.Parent = f
 			MMAKit.ESPHighlights[f] = hl
-			n += 1
+			n = n + 1
 		end
 	end
 end
@@ -3746,7 +3768,7 @@ onCleanup(function()
 	mmaDestroyESP()
 end)
 
-local FFKit = {
+local FFKit = softTable({
 	SoftSpeed = false,
 	Speed = 22,
 	SoftJump = false,
@@ -3756,7 +3778,11 @@ local FFKit = {
 	Magnets = false,
 	MagnetRange = 18,
 	LastMag = 0,
-}
+	-- stub so early call sites never hit a missing key before the real function is assigned
+	carrierFallback = function()
+		return nil
+	end,
+})
 
 function ffFindRemote(name)
 	local rs = game:GetService("ReplicatedStorage")
@@ -3879,8 +3905,8 @@ function ffCatchMagnets()
 				ball.CFrame = hand.CFrame
 			end)
 			if type(firetouchinterest) == "function" then
-				pcall(firetouchinterest, ball, hand, 0)
-				pcall(firetouchinterest, ball, hand, 1)
+				pcall(firetouchinterest, ball, hand, false)
+				pcall(firetouchinterest, ball, hand, true)
 			end
 		end
 	end
@@ -4482,7 +4508,7 @@ function FFKit.trace(plan)
 		local hit = workspace:Raycast(prev, pos - prev, params)
 		local guard = 0
 		while hit and guard < 10 and FFKit.skipHit(hit.Instance) do
-			guard += 1
+			guard = guard + 1
 			local ex = params.FilterDescendantsInstances
 			ex[#ex + 1] = hit.Instance
 			params.FilterDescendantsInstances = ex
@@ -4615,10 +4641,10 @@ end
 function FFKit.linfit(ts, vs)
 	local n, st, sv, stt, stv = #ts, 0, 0, 0, 0
 	for i = 1, n do
-		st += ts[i]
-		sv += vs[i]
-		stt += ts[i] * ts[i]
-		stv += ts[i] * vs[i]
+		st = st + ts[i]
+		sv = sv + vs[i]
+		stt = stt + ts[i] * ts[i]
+		stv = stv + ts[i] * vs[i]
 	end
 	local d = n * stt - st * st
 	if math.abs(d) < 1e-9 then
@@ -4632,13 +4658,13 @@ function FFKit.quadfit(ts, ys)
 	local n, s1, s2, s3, s4, y0, y1, y2 = #ts, 0, 0, 0, 0, 0, 0, 0
 	for i = 1, n do
 		local t, y = ts[i], ys[i]
-		s1 += t
-		s2 += t * t
-		s3 += t * t * t
-		s4 += t * t * t * t
-		y0 += y
-		y1 += t * y
-		y2 += t * t * y
+		s1 = s1 + t
+		s2 = s2 + t * t
+		s3 = s3 + t * t * t
+		s4 = s4 + t * t * t * t
+		y0 = y0 + y
+		y1 = y1 + t * y
+		y2 = y2 + t * t * y
 	end
 	local function det(a, b, c, d, e, f, g, h, i)
 		return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
@@ -4731,10 +4757,10 @@ function FFKit.fit(plan, samples)
 		local rp = math.atan2(vy, hs) - math.asin(math.clamp(plan.sent.Y, -1, 1))
 		local ry = math.atan2(vx, vz) - math.atan2(plan.sent.X, plan.sent.Z)
 		while ry > math.pi do
-			ry -= 2 * math.pi
+			ry = ry - 2 * math.pi
 		end
 		while ry < -math.pi do
-			ry += 2 * math.pi
+			ry = ry + 2 * math.pi
 		end
 		if math.abs(rp) < 0.5 and math.abs(ry) < 0.35 then
 			FFKit.PitchBias = math.clamp(FFKit.PitchBias + rp * 0.6, -0.45, 0.45)
@@ -4787,7 +4813,7 @@ function FFKit.refit()
 	FFKit.Model = nil
 	local sum = 0
 	for _, smp in ipairs(list) do
-		sum += smp.speed / smp.power
+		sum = sum + smp.speed / smp.power
 	end
 	FFKit.SpeedPerPower = sum / n
 end
@@ -5373,12 +5399,12 @@ RunService.Heartbeat:Connect(function(dt)
 			flatRight = flatRight.Magnitude > 0 and flatRight.Unit or Vector3.new()
 
 			local target = Vector3.new()
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then target += flatLook end
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then target -= flatLook end
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then target += flatRight end
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then target -= flatRight end
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then target += Vector3.new(0, 1, 0) end
-			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then target -= Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then target = target + flatLook end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then target = target - flatLook end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then target = target + flatRight end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then target = target - flatRight end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then target = target + Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then target = target - Vector3.new(0, 1, 0) end
 
 			if target.Magnitude > 0 then
 				target = target.Unit * State.Fly.Value
@@ -5570,7 +5596,7 @@ function NH.makeSnow(parent, zindex, gate)
 
 	local conn
 	conn = RunService.Heartbeat:Connect(function(dt)
-		check += dt
+		check = check + dt
 		if check > 1 then
 			check = 0
 			if not alive() then
@@ -5582,12 +5608,12 @@ function NH.makeSnow(parent, zindex, gate)
 			return
 		end
 		dt = math.min(dt, 0.1)
-		clock += dt
+		clock = clock + dt
 		local h = math.max(layer.AbsoluteSize.Y, 200)
 		local speed = ctl.Speed
 		for _, fl in ipairs(flakes) do
-			fl.Y += (fl.V * speed * dt) / h
-			fl.X += fl.Drift * dt * speed
+			fl.Y = fl.Y + (fl.V * speed * dt) / h
+			fl.X = fl.X + fl.Drift * dt * speed
 			if fl.Y > 1.04 then
 				fl.Y = -0.04
 				fl.X = math.random()
@@ -6181,7 +6207,7 @@ function NH.HP.aura(now)
 	for _, e in ipairs(list) do
 		local m = e.m
 		local tp = m:FindFirstChild(H.AuraPart) or m:FindFirstChild("Head") or m:FindFirstChild("UpperTorso")
-		H._hand += 1
+		H._hand = H._hand + 1
 		local hand = c:FindFirstChild(H._hand % 2 == 0 and "RightHand" or "LeftHand")
 		if tp and hand then
 			local dir = tp.Position - hand.Position
@@ -6193,7 +6219,7 @@ function NH.HP.aura(now)
 						pred:Fire({ part = hand, target = tp, character = m, velocity = v })
 					end)
 				end
-				H.Fired += 1
+				H.Fired = H.Fired + 1
 				local hum = m:FindFirstChildOfClass("Humanoid")
 				H._watch[#H._watch + 1] = { m = m, t = now, c0 = m:GetAttribute("Consciousness"), h0 = hum and hum.Health }
 				if #H._watch > 24 then
@@ -6221,7 +6247,7 @@ function NH.HP.readback(now)
 			dropped = true
 		end
 		if dropped then
-			H.Landed += 1
+			H.Landed = H.Landed + 1
 			table.remove(H._watch, i)
 		elseif now - w.t > 1.5 or not m.Parent then
 			table.remove(H._watch, i)
@@ -6336,7 +6362,7 @@ function NH.HP.pistol(now)
 	end
 	H._pistolAt = now
 	pcall(remote.FireServer, remote, pos, dir, part, part.CFrame:PointToObjectSpace(hitPos), "Right")
-	H.Shots += 1
+	H.Shots = H.Shots + 1
 	H.PistolWhy = "shot " .. m.Name
 end
 
@@ -6557,7 +6583,7 @@ function NH.HP.diveStrike(c, m, head)
 						local v = dir.Unit * speed
 						hand.AssemblyLinearVelocity = v
 						pcall(hit.FireServer, hit, hand, head, v)
-						H.Fired += 1
+						H.Fired = H.Fired + 1
 						if pred then
 							pcall(function()
 								pred:Fire({ part = hand, target = head, character = m, velocity = v })
@@ -6652,7 +6678,7 @@ function NH.HP.dropStrike(c, m, belly)
 						local v = dir.Unit * speed
 						part.AssemblyLinearVelocity = v
 						pcall(hit.FireServer, hit, part, belly, v)
-						H.Fired += 1
+						H.Fired = H.Fired + 1
 						if pred then
 							pcall(function()
 								pred:Fire({ part = part, target = belly, character = m, velocity = v })
@@ -6794,7 +6820,7 @@ function NH.HP.swingStart()
 		return
 	end
 	S.swing = { anchor = pt, len = math.max((pt - root.Position).Magnitude * S.RopeLen, 8) }
-	S.Swings += 1
+	S.Swings = S.Swings + 1
 	S.Why = ("swinging, rope %d studs"):format(math.floor(S.swing.len))
 end
 
@@ -7153,7 +7179,7 @@ onCleanup(function()
 end)
 
 -- ===== Precise Basketball (features read from its decompiled client scripts) =====
-NH.PB = {
+NH.PB = softTable({
 	AutoGreen = false, GreenDunk = false, OpenWindow = false, IgnoreContest = false, IgnoreStamina = false,
 	AutoBlock = false, AutoGuard = false, AutoTakeover = false, AutoSteal = false, ClearLocks = false,
 	-- dump-backed mobile actions (MobileControls / MobileInput keys)
@@ -7196,8 +7222,12 @@ NH.PB = {
 	NetAssist = false, NetPush = false, NetStartDist = 2.6, NetStartUp = 2.2, NetWhy = "-", NetCount = 0, NetPushed = 0, _netUntil = 0, _netStart = 0,
 	ReboundAssist = false, SmartPass = false, PassKey = Enum.KeyCode.G, PassRange = 45, HudOn = false, _hudAt = 0, _reAt = 0,
 	AutoRotate = false, RotateList = { "Release override", "Natural stop", "Hold value" }, _fail = 0,
-	LastShot = "no shot seen yet", Stats = { total = 0, greens = 0, byMethod = {}, byShot = {}, byContest = {} },
-}
+	LastShot = "no shot seen yet", Stats = softTable({ total = 0, greens = 0, byMethod = softTable({}), byShot = softTable({}), byContest = softTable({}) }),
+	-- contest overlay + misc runtime slots (pre-declared for strict key access)
+	_cbb = nil, _cbl = nil, _shotHook = nil, _asserting = false, _assistConn = nil,
+	_screenConn = nil, _screenChar = nil, _screenOrig = nil, _man = nil, _manCand = nil, _manCandAt = 0,
+	_cv = nil, _driveUntil = 0, _hitboxAt = 0, _errs = nil, _queue = nil, _hunt = nil,
+})
 
 function NH.PB.load(folderPath, name)
 	local PB = NH.PB
@@ -7444,7 +7474,7 @@ function NH.PB.netAssist(src)
 			copy.Greened = true
 		end
 	end
-	PB.NetCount += 1
+	PB.NetCount = PB.NetCount + 1
 	PB.NetWhy = ("sent ball start %.1f studs from the rim, greened=%s"):format((copy.BallPosition - rim).Magnitude, tostring(copy.Greened))
 	return copy
 end
@@ -7496,7 +7526,7 @@ function NH.PB.netPush()
 	local total = Ball.ComputeFlightTime(ball.Position, rim)
 	local left = math.max(total - (os.clock() - PB._netStart), 0.2)
 	ball.AssemblyLinearVelocity = Ball.ComputeVelocity(ball.Position, rim, left)
-	PB.NetPushed += 1
+	PB.NetPushed = PB.NetPushed + 1
 	PB.NetWhy = "push: aiming the ball you own at the rim"
 end
 
@@ -7545,7 +7575,7 @@ function NH.PB.applyPreset(on)
 			if ctl.Get() ~= on then
 				ctl.Set(on)
 			end
-			done += 1
+			done = done + 1
 		else
 			missing[#missing + 1] = name
 		end
@@ -7913,7 +7943,7 @@ function NH.PB.guardOffBall(pick)
 	if pick.carrier and pick.carrier.hrp.Parent then
 		local toBall = PB.flat(pick.carrier.hrp.Position) - manPos
 		if toBall.Magnitude > 1 then
-			aim += toBall.Unit * 1.0
+			aim = aim + toBall.Unit * 1.0
 		end
 	end
 	local err = aim - PB.flat(root.Position)
@@ -8569,7 +8599,7 @@ function NH.PB.pickDrive(nearest, mode)
 					local w = v[2]
 					if w >= 3 then
 						if nearest and nearest < 4 and math.abs(v[1]) >= 12 then
-							w += 2 -- a defender is on you: favour the escape moves that also go forward
+							w = w + 2 -- a defender is on you: favour the escape moves that also go forward
 						end
 						push[#push + 1] = { combo = combo, name = name, w = w, f = v[2] }
 					elseif w >= -0.5 then
@@ -8596,11 +8626,11 @@ function NH.PB.pickDrive(nearest, mode)
 	end
 	local total = 0
 	for _, c in ipairs(pool) do
-		total += c.w
+		total = total + c.w
 	end
 	local r, pick = math.random() * total, pool[1]
 	for _, c in ipairs(pool) do
-		r -= c.w
+		r = r - c.w
 		if r <= 0 then
 			pick = c
 			break
@@ -8772,15 +8802,15 @@ function NH.PB.pickChain(nearest, mode)
 		if ok then
 			local w = c[band] * (sprint and c[6] or 1)
 			if mode == "drive" and lastF >= 3 then
-				w *= 2 -- end going at the hoop
+				w = w * 2 -- end going at the hoop
 			end
-			w *= 0.2 ^ (used[c[1]] or 0) -- one played recently is much less likely
+			w = w * 0.2 ^ (used[c[1]] or 0) -- one played recently is much less likely
 			if steps[1] == PB._lastCombo then
-				w *= 0.3
+				w = w * 0.3
 			end
 			if w > 0 then
 				cands[#cands + 1] = { c = c, w = w }
-				total += w
+				total = total + w
 			end
 		end
 	end
@@ -8789,7 +8819,7 @@ function NH.PB.pickChain(nearest, mode)
 	end
 	local r, pick = math.random() * total, cands[1].c
 	for _, k in ipairs(cands) do
-		r -= k.w
+		r = r - k.w
 		if r <= 0 then
 			pick = k.c
 			break
@@ -8960,7 +8990,7 @@ function NH.PB.pressCombo(combo)
 				end
 				PB._path = 2
 			end
-			PB.Sent += 1
+			PB.Sent = PB.Sent + 1
 			PB.LastCombo = combo
 			if not anyOk then
 				PB.nextPath("dribble key not accepted")
@@ -8988,7 +9018,7 @@ function NH.PB.pressCombo(combo)
 			end
 			PB._sbPending = false
 			if reacted then
-				PB.Reacted += 1
+				PB.Reacted = PB.Reacted + 1
 				PB._miss = 0
 			else
 				PB._miss = (PB._miss or 0) + 1
@@ -9228,7 +9258,7 @@ function NH.PB.antiOOBStep()
 		vz = 0
 	end
 	root.AssemblyLinearVelocity = part.CFrame:VectorToWorldSpace(Vector3.new(vx, v.Y, vz))
-	PB.OOBSaves += 1
+	PB.OOBSaves = PB.OOBSaves + 1
 end
 
 function NH.PB.edgeText()
@@ -9411,7 +9441,7 @@ function NH.PB.arcSpot(char, root, goal, defs)
 		end
 		if r then
 			while r > 8 and PB.isThree(gp + dir * (r - 1), goal) do
-				r -= 1
+				r = r - 1
 			end
 			local spot = gp + dir * (r + PB.ArcMargin)
 			spot = Vector3.new(spot.X, root.Position.Y, spot.Z)
@@ -9648,7 +9678,7 @@ function NH.PB.pressDunk()
 		end
 	end
 	PB._dunkHeld = true
-	PB.Dunks += 1
+	PB.Dunks = PB.Dunks + 1
 	task.spawn(function()
 		local t0 = os.clock()
 		while os.clock() - t0 < 1.2 and not (char and char:GetAttribute("IsDunking") == true) do
@@ -9725,7 +9755,7 @@ function NH.PB.tryhardStep(root, defs, nearest, now)
 			PB._pumpAt = now
 			PB._pumpFollow = now + 0.5
 			PB._thAt = now + 0.4
-			PB.Pumps += 1
+			PB.Pumps = PB.Pumps + 1
 			PB.TryWhy = ("pump fake, defender %.1f studs off"):format(nearest)
 			PB.pressCombo("EE")
 			return true
@@ -9798,7 +9828,7 @@ function NH.PB.rushStep(root, defs, nearest, now)
 	PB.rushShift(sprint)
 	PB._queue = nil
 	PB._steer = { dir = dir, score = 1, born = now, hunt = true, rush = true }
-	PB.Rushes += 1
+	PB.Rushes = PB.Rushes + 1
 	PB.RushWhy = ("running upcourt, %.0f studs to the hoop%s"):format(to.Magnitude, sprint and ", sprinting" or "")
 	PB.State = PB.RushWhy
 	return true
@@ -9891,7 +9921,7 @@ function NH.PB.dribbleStep()
 			if not PB._comboBusy and now - PB._dribbleAt >= PB.DribbleRate * (0.75 + math.random() * 0.5) then
 				PB._dribbleAt = now
 				local pool = math.random() < 0.55 and PB.CombosByStyle.Escape or PB.CombosByStyle.StepBacks
-				PB.SepMoves += 1
+				PB.SepMoves = PB.SepMoves + 1
 				PB.pressCombo(pool[math.random(#pool)])
 			end
 			PB.SepWhy = ("contested about %d%%%s, creating separation"):format(math.floor((pct or 0) + 0.5), nearest and (", defender %.1f studs off"):format(nearest) or "")
@@ -10128,23 +10158,23 @@ function NH.PB.recordShot(d)
 			r = { n = 0, g = 0 }
 			map[key] = r
 		end
-		r.n += 1
+		r.n = r.n + 1
 		if greened then
-			r.g += 1
+			r.g = r.g + 1
 		end
 	end
-	S.total += 1
+	S.total = S.total + 1
 	if PB.AntiContest then
-		PB.AntiShots += 1
+		PB.AntiShots = PB.AntiShots + 1
 		if contest >= 30 then
-			PB.AntiStill += 1
+			PB.AntiStill = PB.AntiStill + 1
 		end
 		if greened then
-			PB.AntiGreens += 1
+			PB.AntiGreens = PB.AntiGreens + 1
 		end
 	end
 	if greened then
-		S.greens += 1
+		S.greens = S.greens + 1
 	end
 	add(S.byMethod, method)
 	add(S.byShot, shot)
@@ -10157,7 +10187,7 @@ function NH.PB.recordShot(d)
 		if greened then
 			PB._fail = 0
 		else
-			PB._fail += 1
+			PB._fail = PB._fail + 1
 			if PB.AutoRotate and PB._fail >= 2 then
 				PB.rotateGreen()
 			end
@@ -10382,10 +10412,10 @@ function NH.PB.smartPass()
 				end
 				local score = math.min(open, 14) + math.min(lane, 8) * 1.5
 				if hoop then
-					score += math.clamp(seg:Dot(hoop) / 20, -2, 3)
+					score = score + math.clamp(seg:Dot(hoop) / 20, -2, 3)
 				end
 				if lane < 2.5 then
-					score -= 10 -- a defender sits on the passing lane
+					score = score - 10 -- a defender sits on the passing lane
 				end
 				if not bestScore or score > bestScore then
 					bestIdx, bestScore = i, score
@@ -10496,7 +10526,7 @@ function NH.PB.selfTest()
 	local rows, fails = {}, 0
 	local function row(name, ok, extra)
 		if not ok then
-			fails += 1
+			fails = fails + 1
 		end
 		rows[#rows + 1] = (ok and "ok    " or "FAIL  ") .. name .. (extra and ("   " .. extra) or "")
 	end
@@ -10588,7 +10618,7 @@ function NH.PB.glideMove()
 	end
 	if PB._glideFor ~= PB._moveSeen then
 		PB._glideFor = PB._moveSeen
-		PB.Glides += 1
+		PB.Glides = PB.Glides + 1
 	end
 	PB._glideWhy = "gliding"
 	if along < target then
@@ -10736,7 +10766,7 @@ function NH.PB.shootStep(now)
 			end
 			-- the game queues a shot until a dribble move reaches its release point, so give it a moment
 			if now - sh.t0 > 1.4 then
-				PB._shootFails += 1
+				PB._shootFails = PB._shootFails + 1
 				if PB._shootFails >= 3 then
 					PB._shootFails = 0
 					PB._shootBack = now + 3
@@ -10756,7 +10786,7 @@ function NH.PB.shootStep(now)
 			sh.moving = true
 		elseif not sh.moving then
 			if now - sh.t0 > 2 then
-				PB._shootFails += 1
+				PB._shootFails = PB._shootFails + 1
 				PB.shootFinish(now, "the meter never started moving", 0.4)
 			end
 			return
@@ -10951,14 +10981,14 @@ function NH.PB.contestEstimate(root, atPos)
 					k = math.clamp((outer - d) / (outer - inner), 0, 1)
 					local toDef = off.Unit
 					if hoop and toDef:Dot(hoop) < -0.3 then
-						k *= rear
+						k = k * rear
 					end
 					local look = PB.flat(hrp.CFrame.LookVector)
 					if look.Magnitude > 0.01 and look.Unit:Dot(-toDef) < 0 then
-						k *= away
+						k = k * away
 					end
 				end
-				free *= 1 - k
+				free = free * 1 - k
 				if d < 18 then
 					list[#list + 1] = { name = plr.DisplayName, dist = d, pct = k * scale * 100 }
 				end
@@ -11870,9 +11900,9 @@ local function gymHoldGreenTick()
 		dt = 0 -- hitch / pause: don't advance the release clock
 		GymKit._status = "lag wait"
 	end
-	GymKit._smoothElapsed += dt
+	GymKit._smoothElapsed = GymKit._smoothElapsed + dt
 	if dt > 0 then
-		GymKit._framesHeld += 1
+		GymKit._framesHeld = GymKit._framesHeld + 1
 	end
 	local elapsed = GymKit._smoothElapsed
 	local minHold = GymKit.MinHold or 0.42
@@ -12096,8 +12126,8 @@ local function gymBallMagnet()
 		ball.CFrame = hand.CFrame
 	end)
 	if type(firetouchinterest) == "function" and hand:IsA("BasePart") then
-		pcall(firetouchinterest, ball, hand, 0)
-		pcall(firetouchinterest, ball, hand, 1)
+		pcall(firetouchinterest, ball, hand, false)
+		pcall(firetouchinterest, ball, hand, true)
 	end
 end
 
@@ -12432,11 +12462,11 @@ local function sideWriteInput(buf, offset, inp)
 	buffer.writei8(buf, offset, math.clamp(math.round(inp.StickX * 127), -127, 127))
 	buffer.writei8(buf, offset + 1, math.clamp(math.round(inp.StickY * 127), -127, 127))
 	local flags = 0
-	if inp.Jump then flags += 1 end
-	if inp.Boost then flags += 2 end
-	if inp.Spin then flags += 4 end
-	if inp.JumpBoost then flags += 8 end
-	if inp.SnapRoll then flags += 16 end
+	if inp.Jump then flags = flags + 1 end
+	if inp.Boost then flags = flags + 2 end
+	if inp.Spin then flags = flags + 4 end
+	if inp.JumpBoost then flags = flags + 8 end
+	if inp.SnapRoll then flags = flags + 16 end
 	buffer.writeu8(buf, offset + 2, flags)
 	return offset + 3
 end
@@ -12492,7 +12522,7 @@ local function sideFireInput()
 	if SideKit._ctrl and SideKit.MergeOnly then
 		return
 	end
-	SideKit.Tick += 1
+	SideKit.Tick = SideKit.Tick + 1
 	local inp = sideBuildInput()
 	local batch = { inp, inp, inp, inp }
 	local buf = sideEncodeInputs(SideKit.Tick, batch)
@@ -12751,7 +12781,7 @@ local FIT_BODY_POINTS = {
 }
 
 -- resolve shared Packets + optional CombatController (client)
-local function fitGetPackets()
+function fitGetPackets()
 	if FITKit._packets then
 		return FITKit._packets
 	end
@@ -12765,7 +12795,7 @@ local function fitGetPackets()
 	return nil
 end
 
-local function fitGetCombat()
+function fitGetCombat()
 	if FITKit._combatCtrl then
 		return FITKit._combatCtrl
 	end
@@ -12773,7 +12803,7 @@ local function fitGetCombat()
 	return nil
 end
 
-local function fitPitch()
+function fitPitch()
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return 0
@@ -12783,7 +12813,7 @@ local function fitPitch()
 	return math.floor(math.deg(pitch) * 100) -- CombatSwing uses i16 pitch scale from controller; keep mild
 end
 
-local function fitCombatSwing(kind, index)
+function fitCombatSwing(kind, index)
 	-- kind 1 = M1, 2 = Heavy (matches CombatController.punch)
 	local pk = fitGetPackets()
 	if not (pk and pk.CombatSwing) then
@@ -12806,7 +12836,7 @@ local function fitCombatSwing(kind, index)
 	return ok
 end
 
-local function fitCombatClaim(origin, direction, window)
+function fitCombatClaim(origin, direction, window)
 	local pk = fitGetPackets()
 	if not (pk and pk.CombatClaim) then
 		return false
@@ -12828,7 +12858,7 @@ local function fitCombatClaim(origin, direction, window)
 	return ok
 end
 
-local function fitCombatWeave(way)
+function fitCombatWeave(way)
 	local pk = fitGetPackets()
 	if not (pk and pk.CombatWeave) then
 		return false
@@ -12838,7 +12868,7 @@ local function fitCombatWeave(way)
 	end)
 end
 
-local function fitGrabTry(kind)
+function fitGrabTry(kind)
 	local pk = fitGetPackets()
 	if not (pk and pk.GrabTry) then
 		return false
@@ -12848,7 +12878,7 @@ local function fitGrabTry(kind)
 	end)
 end
 
-local function fitStrongGrabAct(act)
+function fitStrongGrabAct(act)
 	local pk = fitGetPackets()
 	if not (pk and pk.StrongGrabAct) then
 		return false
@@ -12858,7 +12888,7 @@ local function fitStrongGrabAct(act)
 	end)
 end
 
-local function fitDeadlyDragAct(act)
+function fitDeadlyDragAct(act)
 	local pk = fitGetPackets()
 	if not (pk and pk.DeadlyDragAct) then
 		return false
@@ -12868,7 +12898,7 @@ local function fitDeadlyDragAct(act)
 	end)
 end
 
-local function fitSpeedAct(act)
+function fitSpeedAct(act)
 	local pk = fitGetPackets()
 	if not (pk and pk.SpeedAct) then
 		return false
@@ -12878,7 +12908,7 @@ local function fitSpeedAct(act)
 	end)
 end
 
-local function fitFlightAct(kind, at, speed)
+function fitFlightAct(kind, at, speed)
 	local pk = fitGetPackets()
 	if not (pk and pk.FlightAct) then
 		return false
@@ -12892,7 +12922,7 @@ local function fitFlightAct(kind, at, speed)
 	end)
 end
 
-local function fitClaimNearest(target)
+function fitClaimNearest(target)
 	local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	local tRoot = target and target:FindFirstChild("HumanoidRootPart")
 	if not (root and tRoot) then
@@ -12909,15 +12939,15 @@ end
 local Spidey
 local spideyRay
 
-local function fitInGame()
+function fitInGame()
 	return DetectedGame == "Fight in a Town"
 end
 
-local function fitTyping()
+function fitTyping()
 	return UserInputService:GetFocusedTextBox() ~= nil
 end
 
-local function fitIsFighter(char)
+function fitIsFighter(char)
 	if not char or char == LocalPlayer.Character then
 		return false
 	end
@@ -12946,7 +12976,7 @@ local function fitIsFighter(char)
 	return true
 end
 
-local function fitNearestEnemy(range)
+function fitNearestEnemy(range)
 	local root = getRoot()
 	if not root then
 		return nil
@@ -12967,7 +12997,7 @@ local function fitNearestEnemy(range)
 	return best, bestD
 end
 
-local function fitTool()
+function fitTool()
 	local char = LocalPlayer.Character
 	if not char then
 		return nil
@@ -12986,7 +13016,7 @@ local function fitTool()
 	return LocalPlayer.Backpack:FindFirstChildOfClass("Tool")
 end
 
-local function fitKeyTap(key, hold)
+function fitKeyTap(key, hold)
 	-- never task.wait on the Heartbeat thread — that was hitching
 	pcall(function()
 		local vim = game:GetService("VirtualInputManager")
@@ -13003,7 +13033,7 @@ end
 FITKit._doorCache = FITKit._doorCache or {}
 FITKit._doorCacheAt = 0
 
-local function fitDoorNameScore(name)
+function fitDoorNameScore(name)
 	name = string.lower(name or "")
 	if name == "leaf" or name == "frame" then
 		return 3
@@ -13017,7 +13047,7 @@ local function fitDoorNameScore(name)
 	return 0
 end
 
-local function fitRefreshDoorCache()
+function fitRefreshDoorCache()
 	local list = {}
 	local roots = {}
 	for _, n in ipairs({ "Doors", "doors", "Map", "World", "Town", "Buildings", "Interiors" }) do
@@ -13054,7 +13084,7 @@ local function fitRefreshDoorCache()
 	FITKit._doorCacheAt = os.clock()
 end
 
-local function fitFindDoor(range)
+function fitFindDoor(range)
 	local root = getRoot()
 	if not root then
 		return nil
@@ -13077,7 +13107,7 @@ local function fitFindDoor(range)
 	return best, bestD
 end
 
-local function fitFaceDoor(part)
+function fitFaceDoor(part)
 	local root = getRoot()
 	if not (root and part) then
 		return
@@ -13088,11 +13118,11 @@ local function fitFaceDoor(part)
 	end
 end
 
-local function fitDoorKick()
+function fitDoorKick()
 	fitKeyTap(Enum.KeyCode.V, 0.04)
 end
 
-local function fitDoorRam(part)
+function fitDoorRam(part)
 	local root = getRoot()
 	local hum = getHumanoid()
 	if not (root and hum) then
@@ -13116,7 +13146,7 @@ local function fitDoorRam(part)
 	fitDoorKick()
 end
 
-local function fitClick(heavy)
+function fitClick(heavy)
 	if fitTyping() then
 		return
 	end
@@ -13158,7 +13188,7 @@ local function fitClick(heavy)
 	end
 end
 
-local function fitWeave()
+function fitWeave()
 	if fitTyping() then
 		return
 	end
@@ -13169,7 +13199,7 @@ local function fitWeave()
 	fitKeyTap(picks[math.random(1, #picks)], 0.05)
 end
 
-local function fitGrabTap()
+function fitGrabTap()
 	if fitTyping() then
 		return
 	end
@@ -13180,21 +13210,21 @@ local function fitGrabTap()
 	fitKeyTap(Enum.KeyCode.ButtonY, 0.06)
 end
 
-local function fitStrongGrabTap()
+function fitStrongGrabTap()
 	if fitTyping() then
 		return
 	end
 	fitStrongGrabAct(1)
 end
 
-local function fitDeadlyDragTap()
+function fitDeadlyDragTap()
 	if fitTyping() then
 		return
 	end
 	fitDeadlyDragAct(1)
 end
 
-local function fitNoRagdoll(char, hum)
+function fitNoRagdoll(char, hum)
 	if not (char and hum) then
 		return
 	end
@@ -13222,7 +13252,7 @@ local function fitNoRagdoll(char, hum)
 	end)
 end
 
-local function fitAntiStun(char, hum)
+function fitAntiStun(char, hum)
 	pcall(function()
 		for _, key in ipairs({
 			"Stunned", "Stun", "StunTime", "HitStun", "BlockStun",
@@ -13237,7 +13267,7 @@ local function fitAntiStun(char, hum)
 	end)
 end
 
-local function fitAntiGrab(char)
+function fitAntiGrab(char)
 	pcall(function()
 		char:SetAttribute("Grabbed", false)
 		char:SetAttribute("Grab", false)
@@ -13254,7 +13284,7 @@ local function fitAntiGrab(char)
 	end)
 end
 
-local function fitClearCooldowns(char)
+function fitClearCooldowns(char)
 	pcall(function()
 		for _, d in ipairs(char:GetDescendants()) do
 			if d:IsA("NumberValue") or d:IsA("IntValue") or d:IsA("BoolValue") then
@@ -13282,7 +13312,7 @@ local function fitClearCooldowns(char)
 	end)
 end
 
-local function fitEnemiesInRange(range)
+function fitEnemiesInRange(range)
 	local root = getRoot()
 	if not root then
 		return {}
@@ -13306,7 +13336,7 @@ local function fitEnemiesInRange(range)
 	return list
 end
 
-local function fitStrikeTarget(target)
+function fitStrikeTarget(target)
 	if not target then
 		return
 	end
@@ -13320,7 +13350,7 @@ local function fitStrikeTarget(target)
 	end
 end
 
-local function fitFallActive()
+function fitFallActive()
 	return FITKit.NoFall and fitInGame()
 end
 
@@ -13328,7 +13358,7 @@ end
 -- Transparency on owned character parts is what other clients can actually see.
 FITKit._savedCloth = FITKit._savedCloth or {}
 
-local function fitHideInstance(d)
+function fitHideInstance(d)
 	if d:IsA("BasePart") then
 		if FITKit._savedTrans[d] == nil then
 			FITKit._savedTrans[d] = d.Transparency
@@ -13381,7 +13411,7 @@ local function fitHideInstance(d)
 	end
 end
 
-local function fitApplyInvis(char, on)
+function fitApplyInvis(char, on)
 	if not char then
 		FITKit._invisApplied = false
 		return
@@ -13466,7 +13496,7 @@ local function fitApplyInvis(char, on)
 	end
 end
 
-local function fitRefreshInvis(char)
+function fitRefreshInvis(char)
 	if not (char and FITKit.Invis) then
 		return
 	end
@@ -13508,7 +13538,7 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 	end)
 end)
 
-local function fitClearHitboxes()
+function fitClearHitboxes()
 	for model, data in pairs(FITKit._hitboxes) do
 		pcall(function()
 			if type(data) == "table" then
@@ -13529,7 +13559,7 @@ local function fitClearHitboxes()
 	end
 end
 
-local function fitEnsureHitbox(char)
+function fitEnsureHitbox(char)
 	if not char then
 		return nil
 	end
@@ -13583,7 +13613,7 @@ local function fitEnsureHitbox(char)
 	return data
 end
 
-local function fitUpdateHitboxes()
+function fitUpdateHitboxes()
 	if not (FITKit.HitboxExpand or FITKit.HitboxShow) then
 		fitClearHitboxes()
 		return
@@ -13622,7 +13652,7 @@ local function fitUpdateHitboxes()
 	end
 end
 
-local function fitTouchExpand(target)
+function fitTouchExpand(target)
 	if not target then
 		return
 	end
@@ -13710,10 +13740,10 @@ local function fitTouchExpand(target)
 	if type(firetouchinterest) == "function" then
 		for _, a in ipairs(locals) do
 			for _, b in ipairs(enemies) do
-				pcall(firetouchinterest, a, b, 0)
-				pcall(firetouchinterest, a, b, 1)
-				pcall(firetouchinterest, b, a, 0)
-				pcall(firetouchinterest, b, a, 1)
+				pcall(firetouchinterest, a, b, false)
+				pcall(firetouchinterest, a, b, true)
+				pcall(firetouchinterest, b, a, false)
+				pcall(firetouchinterest, b, a, true)
 			end
 		end
 	end
@@ -13737,21 +13767,21 @@ local function fitTouchExpand(target)
 	end
 end
 
-local function fitEngageRange()
+function fitEngageRange()
 	local r = FITKit.Range or 22
 	if FITKit.HitboxExpand then
 		r = math.max(r, FITKit.HitboxSize or 12) + 6
 	end
 	if FITKit.Reach then
-		r += 8
+		r = r + 8
 	end
 	if FITKit.AutoFarm then
-		r += 6
+		r = r + 6
 	end
 	return r
 end
 
-local function fitUpdateESP()
+function fitUpdateESP()
 	if not FITKit.ESP then
 		if FITKit._espFolder then
 			pcall(function()
@@ -13826,7 +13856,7 @@ local function fitUpdateESP()
 	end
 end
 
-local function fitSilentSteps(char, hum, root, now)
+function fitSilentSteps(char, hum, root, now)
 	if not char then
 		return
 	end
@@ -14004,22 +14034,22 @@ RunService.Heartbeat:Connect(function(dt)
 		local dir = Vector3.zero
 		if cam then
 			if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-				dir += cam.CFrame.LookVector
+				dir = dir + cam.CFrame.LookVector
 			end
 			if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-				dir -= cam.CFrame.LookVector
+				dir = dir - cam.CFrame.LookVector
 			end
 			if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-				dir -= cam.CFrame.RightVector
+				dir = dir - cam.CFrame.RightVector
 			end
 			if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-				dir += cam.CFrame.RightVector
+				dir = dir + cam.CFrame.RightVector
 			end
 			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-				dir += Vector3.yAxis
+				dir = dir + Vector3.yAxis
 			end
 			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-				dir -= Vector3.yAxis
+				dir = dir - Vector3.yAxis
 			end
 		end
 		if dir.Magnitude > 0 then
@@ -14057,7 +14087,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if primary then
 			local target, th = primary.char, primary.hrp
 			if FITKit.Orbit then
-				FITKit.OrbitAngle += dt * 2.6
+				FITKit.OrbitAngle = FITKit.OrbitAngle + dt * 2.6
 				local r = FITKit.OrbitRadius or 5.5
 				local dest = th.Position + Vector3.new(math.cos(FITKit.OrbitAngle) * r, 1, math.sin(FITKit.OrbitAngle) * r)
 				root.CFrame = CFrame.new(dest, th.Position)
@@ -14176,12 +14206,12 @@ RunService.Heartbeat:Connect(function(dt)
 		local look = cam and cam.CFrame.LookVector or root.CFrame.LookVector
 		local right = cam and cam.CFrame.RightVector or root.CFrame.RightVector
 		local dir = Vector3.zero
-		if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += look end
-		if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= look end
-		if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= right end
-		if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += right end
-		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
-		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0, 1, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + look end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - look end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - right end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + right end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0, 1, 0) end
 		if dir.Magnitude > 0.05 then
 			local spd = math.clamp(FITKit.FlightSpeed or 70, 20, 180)
 			root.AssemblyLinearVelocity = dir.Unit * spd
@@ -14506,7 +14536,7 @@ function FITKit.Pro.swing(ctrl, target, now)
 		return
 	end
 	P._lastPunch = now
-	P._swings += 1
+	P._swings = P._swings + 1
 	P._comboN = kind == 2 and 0 or P._comboN + 1
 end
 
@@ -14658,7 +14688,7 @@ function FITKit.Pro.step()
 	local list = P.candidates()
 	local t = P.pick(list)
 	if t and (not P._target or P._target.char ~= t.char) then
-		P._switches += 1
+		P._switches = P._switches + 1
 	end
 	P._target = t
 	if P.HUD then
@@ -14855,13 +14885,13 @@ local SPIDEY_QUIPS = {
 	"webslinger online.",
 }
 
-local function spideyQuip(msg)
+function spideyQuip(msg)
 	if Spidey.Quips then
 		notify("Spidey", msg or SPIDEY_QUIPS[math.random(1, #SPIDEY_QUIPS)], Theme.Accent)
 	end
 end
 
-local function spideyClear()
+function spideyClear()
 	Spidey._swinging = false
 	Spidey._zipping = false
 	Spidey._hanging = false
@@ -14880,7 +14910,7 @@ local function spideyClear()
 	Spidey.free()
 end
 
-local function spideyClearSense()
+function spideyClearSense()
 	if Spidey._senseFolder then
 		pcall(function()
 			Spidey._senseFolder:Destroy()
@@ -14907,7 +14937,7 @@ local function spideyClearSense()
 	end
 end
 
-local function spideyUpdateSense()
+function spideyUpdateSense()
 	if not (Spidey.Enabled and Spidey.SpiderSense and fitInGame()) then
 		spideyClearSense()
 		return
@@ -15034,7 +15064,7 @@ local function spideyUpdateSense()
 	end
 end
 
-local function spideySuit()
+function spideySuit()
 	local char = LocalPlayer.Character
 	if not (Spidey.SuitMode and char) then
 		if Spidey._suitHL then
@@ -15061,7 +15091,7 @@ local function spideySuit()
 	end
 end
 
-local function spideyLeap()
+function spideyLeap()
 	if not Spidey.Enabled or not Spidey.SuperLeap then
 		return
 	end
@@ -15087,7 +15117,7 @@ local function spideyLeap()
 	spideyQuip("super leap")
 end
 
-local function spideyDash()
+function spideyDash()
 	if not Spidey.Enabled or not Spidey.WebDash then
 		return
 	end
@@ -15106,7 +15136,7 @@ local function spideyDash()
 	spideyQuip("web dash")
 end
 
-local function spideyShootWeb()
+function spideyShootWeb()
 	if not Spidey.Enabled or not Spidey.WebShoot then
 		return
 	end
@@ -15178,7 +15208,7 @@ local function spideyShootWeb()
 	end
 end
 
-local function spideyPullEnemy()
+function spideyPullEnemy()
 	if not Spidey.Enabled or not (Spidey.WebPull or Spidey.CombatPull) then
 		return
 	end
@@ -15212,7 +15242,7 @@ local function spideyPullEnemy()
 	end
 end
 
-local function spideyMakeWeb(hookPos)
+function spideyMakeWeb(hookPos)
 	spideyClear()
 	local root = getRoot()
 	local char = LocalPlayer.Character
@@ -15334,7 +15364,7 @@ local function spideyMakeWeb(hookPos)
 	root.AssemblyLinearVelocity = v
 end
 
-local function spideyStartSwing()
+function spideyStartSwing()
 	if not Spidey.Enabled or not fitInGame() then
 		return
 	end
@@ -15368,7 +15398,7 @@ local function spideyStartSwing()
 	spideyQuip("thwip")
 end
 
-local function spideyZip()
+function spideyZip()
 	if not Spidey.Enabled or not fitInGame() then
 		return
 	end
@@ -15504,7 +15534,7 @@ function Spidey.catch(root, hum, now)
 	if not safe or safe == math.huge or safe <= 5 then
 		return
 	end
-	safe *= 0.92
+	safe = safe * 0.92
 	local v = root.AssemblyLinearVelocity
 	if v.Y >= -safe then
 		return
@@ -15826,16 +15856,16 @@ function Spidey.inputMove(cam)
 		rgt = rgt.Unit
 	end
 	if uis:IsKeyDown(Enum.KeyCode.W) then
-		move += fwd
+		move = move + fwd
 	end
 	if uis:IsKeyDown(Enum.KeyCode.S) then
-		move -= fwd
+		move = move - fwd
 	end
 	if uis:IsKeyDown(Enum.KeyCode.D) then
-		move += rgt
+		move = move + rgt
 	end
 	if uis:IsKeyDown(Enum.KeyCode.A) then
-		move -= rgt
+		move = move - rgt
 	end
 	return move
 end
@@ -15872,7 +15902,7 @@ function Spidey.stepSwing(root, cam, dt)
 	if Spidey._hanging then
 		local want = math.clamp(Spidey._hangLen or 14, Spidey.MinRope, Spidey.MaxRope)
 		local reel = (want - Spidey.RopeLen) * math.clamp(dt * 2.5, 0, 1)
-		Spidey.RopeLen += math.clamp(reel, -30 * dt, 30 * dt)
+		Spidey.RopeLen = Spidey.RopeLen + math.clamp(reel, -30 * dt, 30 * dt)
 	elseif uis:IsKeyDown(Enum.KeyCode.Space) then
 		Spidey.RopeLen = math.max(Spidey.MinRope, Spidey.RopeLen - (Spidey.PullStrength or 18) * 1.3 * dt)
 	elseif uis:IsKeyDown(Enum.KeyCode.LeftShift) then
@@ -15887,17 +15917,17 @@ function Spidey.stepSwing(root, cam, dt)
 	local h = dt / steps
 
 	for _ = 1, steps do
-		v += Vector3.new(0, -g, 0) * h
+		v = v + Vector3.new(0, -g, 0) * h
 		if move.Magnitude > 0.1 then
 			local out = (pos - hook)
 			out = out.Magnitude > 1e-3 and out.Unit or Vector3.yAxis
 			local tan = move.Unit * control
 			tan = tan - out * tan:Dot(out)
-			v += tan * h
+			v = v + tan * h
 		end
 		local sp = v.Magnitude
 		local k = (0.035 + 0.0007 * sp + (Spidey._hanging and 1.8 or 0)) * drag
-		v -= v * math.min(0.5, k * h)
+		v = v - v * math.min(0.5, k * h)
 		pos, v = Spidey.sweep(pos, v, h)
 		local away = pos - hook
 		local d = away.Magnitude
@@ -15906,7 +15936,7 @@ function Spidey.stepSwing(root, cam, dt)
 			pos = hook + out * Spidey.RopeLen
 			local radial = v:Dot(out)
 			if radial > 0 then
-				v -= out * radial
+				v = v - out * radial
 			end
 		end
 	end
@@ -16161,7 +16191,7 @@ function Spidey.stepClimb(root, hum, cam, dt)
 	end
 
 	if not hit then
-		Spidey._noSurface += dt
+		Spidey._noSurface = Spidey._noSurface + dt
 		if Spidey._noSurface > 0.18 then
 			Spidey.exit(vel * 0.5)
 			return
@@ -16184,7 +16214,7 @@ function Spidey.stepClimb(root, hum, cam, dt)
 	local newPos = pos + vel * dt
 	if hit then
 		local d = (newPos - hit.Position):Dot(hit.Normal)
-		newPos += hit.Normal * (Spidey.CLING - d) * math.clamp(dt * 20, 0, 1)
+		newPos = newPos + hit.Normal * (Spidey.CLING - d) * math.clamp(dt * 20, 0, 1)
 	end
 
 	local up2
@@ -16216,7 +16246,7 @@ end
 
 function Spidey.stepMantle(root, dt)
 	local m = Spidey._mantle
-	m.t += dt
+	m.t = m.t + dt
 	local a = math.clamp(m.t / m.dur, 0, 1)
 	local s = a * a * (3 - 2 * a)
 	local pos = m.from:Lerp(m.to, s) + Vector3.new(0, math.sin(s * math.pi) * 1.1, 0)
@@ -17120,7 +17150,7 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	if HorrorKit.OrbitFriend and root and fRoot then
-		HorrorKit._orbit += dt * 2.8
+		HorrorKit._orbit = HorrorKit._orbit + dt * 2.8
 		local r = 6
 		local p = fRoot.Position + Vector3.new(math.cos(HorrorKit._orbit) * r, 1.2 + math.sin(now * 2) * 0.5, math.sin(HorrorKit._orbit) * r)
 		root.CFrame = CFrame.new(p, fRoot.Position)
@@ -18210,7 +18240,7 @@ local buildOK, buildErr = pcall(function()
 	local TOAST_TIME = 3.2
 
 	local function notify(title, body, color)
-		notifOrder += 1
+		notifOrder = notifOrder + 1
 		color = color or Theme.Accent
 		local wrap = Create("Frame", {
 			Size = UDim2.new(1, 0, 0, 62),
@@ -18365,8 +18395,8 @@ local buildOK, buildErr = pcall(function()
 	do
 		local frames, elapsed = 0, 0
 		bind(RunService.RenderStepped, function(dt)
-			frames += 1
-			elapsed += dt
+			frames = frames + 1
+			elapsed = elapsed + dt
 			if elapsed >= 0.5 then
 				local fps = math.floor(frames / elapsed + 0.5)
 				local ping = 0
@@ -18601,7 +18631,7 @@ local buildOK, buildErr = pcall(function()
 	do
 		local frames, t0, shown = 0, os.clock(), ""
 		bind(RunService.RenderStepped, function()
-			frames += 1
+			frames = frames + 1
 			local now = os.clock()
 			if now - t0 >= 0.5 then
 				local fps = math.floor(frames / (now - t0) + 0.5)
@@ -18700,7 +18730,7 @@ local buildOK, buildErr = pcall(function()
 	local function setMinimized(state)
 		minimized = state
 		local newH = state and TITLE_H or curH
-		posY += (newH - shownH) * userScale / 2
+		posY = posY + (newH - shownH) * userScale / 2
 		shownH = newH
 		clampPos()
 		play(holder, Tween.Mid, {
@@ -18781,8 +18811,8 @@ local buildOK, buildErr = pcall(function()
 			local maxH = math.max(MIN_H, vp.Y - 24)
 			local nw = math.clamp(sw + (pos.X - startMouse.X) / userScale, MIN_W, maxW)
 			local nh = math.clamp(sh + (pos.Y - startMouse.Y) / userScale, MIN_H, maxH)
-			posX += (nw - curW) * userScale / 2
-			posY += (nh - curH) * userScale / 2
+			posX = posX + (nw - curW) * userScale / 2
+			posY = posY + (nh - curH) * userScale / 2
 			curW, curH, shownH = nw, nh, nh
 			holder.Size = UDim2.fromOffset(curW, curH)
 			clampPos()
@@ -18900,7 +18930,7 @@ local buildOK, buildErr = pcall(function()
 					if hit then
 						anyVisible = true
 						if searching then
-							count += 1
+							count = count + 1
 						end
 					end
 				end
@@ -19208,7 +19238,7 @@ local buildOK, buildErr = pcall(function()
 	end
 
 	local function nextOrder(page)
-		page.ContainerOrder += 1
+		page.ContainerOrder = page.ContainerOrder + 1
 		return page.ContainerOrder
 	end
 
@@ -19217,11 +19247,11 @@ local buildOK, buildErr = pcall(function()
 		table.insert(page.Items, item)
 		table.insert(page.Current.Items, item)
 		if name and name ~= "" then
-			page.Total += 1
+			page.Total = page.Total + 1
 			local catName = page.Current.Category
 			local cat = catName and page.CatLookup[catName]
 			if cat then
-				cat.Count += 1
+				cat.Count = cat.Count + 1
 				refreshPill(cat)
 			end
 			if page.AllCat then
@@ -19235,7 +19265,7 @@ local buildOK, buildErr = pcall(function()
 	end
 
 	local function addSection(page, title)
-		page.SectionOrder += 1
+		page.SectionOrder = page.SectionOrder + 1
 		local header = Create("TextButton", {
 			Size = UDim2.new(1, 0, 0, 32),
 			BackgroundTransparency = 1,
@@ -19297,7 +19327,7 @@ local buildOK, buildErr = pcall(function()
 			Parent = header,
 		})
 
-		page.SectionOrder += 1
+		page.SectionOrder = page.SectionOrder + 1
 		local container = Create("Frame", {
 			Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
@@ -19413,13 +19443,13 @@ local buildOK, buildErr = pcall(function()
 			LayoutOrder = 1,
 			Parent = textCol,
 		})
-		if false and description then
+		if description and description ~= "" then
 			Create("TextLabel", {
 				Size = UDim2.new(1, 0, 0, 0),
 				AutomaticSize = Enum.AutomaticSize.Y,
 				BackgroundTransparency = 1,
 				Font = Enum.Font.Gotham,
-				Text = description,
+				Text = tostring(description),
 				TextSize = 10,
 				TextColor3 = Theme.TextMute,
 				TextWrapped = true,
@@ -19487,8 +19517,19 @@ local buildOK, buildErr = pcall(function()
 		return frac and #frac or 0
 	end
 
-	local function addSlider(page, name, minV, maxV, default, callback)
-		local card = makeCard(page, 58, name)
+	-- 7th arg (description) is optional — older call sites pass it; do not error on arity
+	local function addSlider(page, name, minV, maxV, default, callback, description)
+		minV = tonumber(minV) or 0
+		maxV = tonumber(maxV) or 1
+		if maxV < minV then
+			minV, maxV = maxV, minV
+		end
+		default = tonumber(default)
+		if default == nil then
+			default = minV
+		end
+		callback = type(callback) == "function" and callback or function() end
+		local card = makeCard(page, description and 72 or 58, name, description and true or false)
 		local dec = math.max(decimalsOf(minV), decimalsOf(maxV), decimalsOf(default))
 		local step = 10 ^ -dec
 		local value = math.clamp(default, minV, maxV)
@@ -20010,11 +20051,11 @@ local buildOK, buildErr = pcall(function()
 			end
 			local clock, acc = 0, 0
 			bind(RunService.Heartbeat, function(dt)
-				acc += dt
+				acc = acc + dt
 				if acc < 0.07 then
 					return
 				end
-				clock += acc
+				clock = clock + acc
 				acc = 0
 				if not garland.Visible or not uiVisible then
 					return
@@ -20500,8 +20541,8 @@ local buildOK, buildErr = pcall(function()
 		if rowCount >= 400 then
 			return
 		end
-		rowCount += 1
-		rowOrder += 1
+		rowCount = rowCount + 1
+		rowOrder = rowOrder + 1
 
 		local kids = inst:GetChildren()
 		local hasKids = #kids > 0
@@ -20626,7 +20667,7 @@ local buildOK, buildErr = pcall(function()
 					if isClientScript(desc) and desc.Parent
 						and string.find(string.lower(desc.Name), query, 1, true) then
 						makeRow(0, desc, desc.ClassName .. " · " .. desc.Parent.Name)
-						count += 1
+						count = count + 1
 					end
 				end
 				if count >= 100 then
@@ -20634,7 +20675,7 @@ local buildOK, buildErr = pcall(function()
 				end
 			end
 			if count == 0 then
-				rowOrder += 1
+				rowOrder = rowOrder + 1
 				Create("TextLabel", {
 					Size = UDim2.new(1, 0, 0, 22),
 					BackgroundTransparency = 1,
@@ -20740,7 +20781,7 @@ local buildOK, buildErr = pcall(function()
 
 	-- ===== script dump 2.0: every script, full source, one file each, searchable viewer =====
 	local DumpOpts = { MaxScripts = 4000, Workers = 4, Timeout = 8, Hidden = true, Files = true, Core = false, AutoCopy = true }
-	local DumpStore = { Scripts = {}, Remotes = {}, Folder = nil, Text = "", Index = "" }
+	local DumpStore = softTable({ Scripts = {}, Remotes = {}, Folder = nil, Text = "", Index = "", Parts = nil, PartAt = 0 })
 	local buildGameDump
 	do
 	local DUMP_DIR = "neonhub_dump"
@@ -20764,7 +20805,7 @@ local buildOK, buildErr = pcall(function()
 			end
 		end
 		for _, raw in ipairs(string.split(src, "\n")) do
-			lineNo += 1
+			lineNo = lineNo + 1
 			local line = raw:gsub("\r", ""):gsub("\t", "    ")
 			local pieces = {}
 			if #line <= 360 then
@@ -20778,16 +20819,16 @@ local buildOK, buildErr = pcall(function()
 				local text = (pi == 1) and string.format("%5d  %s", lineNo, piece) or ("       " .. piece)
 				if size + #text + 1 > maxChars and #buf > 0 then
 					if pi == 1 then
-						lineNo -= 1
+						lineNo = lineNo - 1
 						flush()
-						lineNo += 1
+						lineNo = lineNo + 1
 					else
 						flush()
 					end
 					firstLine = lineNo
 				end
 				buf[#buf + 1] = text
-				size += #text + 1
+				size = size + #text + 1
 			end
 		end
 		flush()
@@ -20903,7 +20944,7 @@ local buildOK, buildErr = pcall(function()
 					local n = 0
 					for _, d in ipairs(svc:GetDescendants()) do
 						scan(d)
-						n += 1
+						n = n + 1
 						if n % 3000 == 0 then
 							task.wait()
 						end
@@ -20943,10 +20984,10 @@ local buildOK, buildErr = pcall(function()
 			if inst.Parent == nil then
 				path = "[nil] " .. path
 			end
-			entries[i] = {
+			entries[i] = softTable({
 				Inst = inst, Name = inst.Name, Path = path, Class = inst.ClassName,
-				Source = "", Status = "pending",
-			}
+				Source = "", Status = "pending", HitLine = false,
+			})
 		end
 		local rank = { LocalScript = 0, Script = 1, ModuleScript = 2 }
 		table.sort(entries, function(a, b)
@@ -20959,7 +21000,7 @@ local buildOK, buildErr = pcall(function()
 		local overflow = 0
 		while #entries > DumpOpts.MaxScripts do
 			table.remove(entries)
-			overflow += 1
+			overflow = overflow + 1
 		end
 		table.sort(remotes, function(a, b)
 			return a.Path < b.Path
@@ -20990,7 +21031,7 @@ local buildOK, buildErr = pcall(function()
 					if not ok then
 						e.Status = "error"
 					end
-					finished += 1
+					finished = finished + 1
 				end
 			end
 			for _ = 1, math.max(1, DumpOpts.Workers) do
@@ -21022,8 +21063,8 @@ local buildOK, buildErr = pcall(function()
 		local bytes = 0
 		for _, e in ipairs(entries) do
 			if e.Source ~= "" then
-				got += 1
-				bytes += #e.Source
+				got = got + 1
+				bytes = bytes + #e.Source
 			end
 			byStatus[e.Status] = (byStatus[e.Status] or 0) + 1
 		end
@@ -21072,7 +21113,7 @@ local buildOK, buildErr = pcall(function()
 					local header = ("-- %s\n-- %s | %s | %d chars\n\n"):format(e.Path, e.Class, e.Status, #e.Source)
 					local fname = ("%s/scripts/%04d_%s.lua"):format(base, i, safeName(e.Path, 110))
 					if pcall(writefile, fname, header .. e.Source) then
-						written += 1
+						written = written + 1
 					end
 					if i % 25 == 0 then
 						progress(0.82 + 0.1 * (i / total), "writing files")
@@ -21433,7 +21474,7 @@ local buildOK, buildErr = pcall(function()
 				row.Entry = e
 			else
 				row.Btn.Visible = false
-				row.Entry = nil
+				row.Entry = false
 			end
 		end
 	end
@@ -21511,11 +21552,13 @@ local buildOK, buildErr = pcall(function()
 			ZIndex = 94,
 			Parent = btn,
 		}))
-		local row = { Btn = btn, Dot = dot, Name = nameLabel, Path = pathLabel }
+		-- softTable so dynamic fields (Entry) never trip strict key access
+		local row = softTable({ Btn = btn, Dot = dot, Name = nameLabel, Path = pathLabel, Entry = false })
 		rowPool[p] = row
 		btn.MouseButton1Click:Connect(function()
-			if row.Entry then
-				selectEntry(row.Entry)
+			local e = row.Entry
+			if e then
+				selectEntry(e)
 			end
 		end)
 	end
@@ -21525,14 +21568,14 @@ local buildOK, buildErr = pcall(function()
 		local have = 0
 		for _, e in ipairs(DumpStore.Scripts) do
 			if e.Source ~= "" then
-				have += 1
+				have = have + 1
 			end
 		end
 		listStatus.Text = ("%d shown · %d scripts · %d readable"):format(#view, #DumpStore.Scripts, have)
 	end
 
 	local function applyFilter()
-		searchToken += 1
+		searchToken = searchToken + 1
 		local token = searchToken
 		local q = dumpSearch.Text:lower()
 		local out = {}
@@ -21576,7 +21619,7 @@ local buildOK, buildErr = pcall(function()
 							if not nl or nl >= pos then
 								break
 							end
-							line += 1
+							line = line + 1
 							p = nl + 1
 						end
 						e.HitLine = line
@@ -21661,11 +21704,11 @@ local buildOK, buildErr = pcall(function()
 		local parts, n, bytes, skipped = {}, 0, 0, 0
 		for i, e in ipairs(DumpStore.Scripts) do
 			if isUsable(e) then
-				n += 1
-				bytes += #e.Source
+				n = n + 1
+				bytes = bytes + #e.Source
 				parts[#parts + 1] = ("-- ===== %s [%s] =====\n%s\n"):format(e.Path, e.Class, e.Source)
 			else
-				skipped += 1
+				skipped = skipped + 1
 			end
 			if i % 150 == 0 then
 				task.wait()
@@ -21689,7 +21732,7 @@ local buildOK, buildErr = pcall(function()
 					cur, size = {}, 0
 				end
 				cur[#cur + 1] = piece
-				size += #piece
+				size = size + #piece
 			end
 			if #cur > 0 then
 				chunks[#chunks + 1] = table.concat(cur, "\n")
@@ -21750,7 +21793,7 @@ local buildOK, buildErr = pcall(function()
 		local have = 0
 		for _, e in ipairs(DumpStore.Scripts) do
 			if e.Source ~= "" then
-				have += 1
+				have = have + 1
 			end
 		end
 		dumpTitle.Text = ("script viewer · %d scripts · %d readable"):format(#DumpStore.Scripts, have)
@@ -21766,10 +21809,10 @@ local buildOK, buildErr = pcall(function()
 
 	-- show one script that is not part of a dump (explorer)
 	function ScriptViewer.OpenSingle(path, className, source)
-		local entry = {
+		local entry = softTable({
 			Name = path:match("[^%.]+$") or path, Path = path, Class = className or "Script",
-			Source = source or "", Status = "explorer",
-		}
+			Source = source or "", Status = "explorer", HitLine = false,
+		})
 		DumpStore.Scripts[#DumpStore.Scripts + 1] = entry
 		dumpTitle.Text = "script viewer"
 		dumpOverlay.Visible = true
@@ -21784,7 +21827,7 @@ local buildOK, buildErr = pcall(function()
 	local defaultTab = "Settings"
 	local order = 0
 	local function nextTabOrder()
-		order += 1
+		order = order + 1
 		return order
 	end
 
@@ -22684,7 +22727,7 @@ local buildOK, buildErr = pcall(function()
 				local plantName = dirt:GetAttribute("PlantName")
 				if not plantName or plantName == "" then
 					farmCall("Remotes.PlantSeed", dirt)
-					n += 1
+					n = n + 1
 				end
 			end
 			notify("Plant", n .. " empty dirt fired", Theme.Good)
@@ -22696,7 +22739,7 @@ local buildOK, buildErr = pcall(function()
 			for _, dirt in ipairs(farmCollectDirt(plot)) do
 				if dirt:GetAttribute("PlantName") then
 					farmCall("Remotes.HarvestPlant", dirt)
-					n += 1
+					n = n + 1
 				end
 			end
 			notify("Harvest", n .. " plots", Theme.Good)
@@ -22708,7 +22751,7 @@ local buildOK, buildErr = pcall(function()
 			for _, dirt in ipairs(farmCollectDirt(plot)) do
 				if dirt:GetAttribute("PlantName") then
 					farmCall("Remotes.UpgradePlant", dirt)
-					n += 1
+					n = n + 1
 				end
 			end
 			notify("Upgrade", n .. " InvokeServer", Theme.Good)
@@ -22720,7 +22763,7 @@ local buildOK, buildErr = pcall(function()
 			for _, dirt in ipairs(farmCollectDirt(plot)) do
 				if dirt:GetAttribute("PlantName") then
 					farmCall("Remotes.RemovePlant", dirt)
-					n += 1
+					n = n + 1
 				end
 			end
 			notify("Remove", n .. " plots", Theme.Good)
@@ -23794,7 +23837,7 @@ local buildOK, buildErr = pcall(function()
 			local enemies, sample = 0, {}
 			for _, f in ipairs(all) do
 				if mmaIsEnemy(f, false) then
-					enemies += 1
+					enemies = enemies + 1
 					if #sample < 4 then
 						table.insert(sample, f.Name)
 					end
@@ -24454,7 +24497,7 @@ local buildOK, buildErr = pcall(function()
 		local PB = NH.PB
 		addParagraph(gymPage, "Use the category pills under the title (Shooting · Dribble · Defense · Actions · …) to filter. Every toggle has a short description under the name. Controller: shoot X · sprint R2 · stick to move.")
 		-- remember every control on this page by its name so the preset can move the real switches
-		-- explicit arity (no vararg wrappers) — some executors reject ... wrappers as "argument count mismatch"
+		-- explicit arity — pass description through; never use ... (some executors reject it)
 		local _addToggle, _addSlider = addToggle, addSlider
 		local function addToggle(page, name, default, callback, description)
 			local ctl = _addToggle(page, name, default, callback, description)
@@ -24463,8 +24506,8 @@ local buildOK, buildErr = pcall(function()
 			end
 			return ctl
 		end
-		local function addSlider(page, name, minV, maxV, default, callback)
-			local ctl = _addSlider(page, name, minV, maxV, default, callback)
+		local function addSlider(page, name, minV, maxV, default, callback, description)
+			local ctl = _addSlider(page, name, minV, maxV, default, callback, description)
 			if page == gymPage and name then
 				PB._ui[name] = ctl
 			end
@@ -25159,7 +25202,7 @@ local buildOK, buildErr = pcall(function()
 			local ok = gymProbe()
 			local n = 0
 			for _ in pairs(GymKit._remotes) do
-				n += 1
+				n = n + 1
 			end
 			notify("Probe", ok and ("Input ok · " .. n .. " remotes indexed · " .. GymKit._status) or ("no InputService · " .. n .. " remotes · still using local release"), ok and Theme.Good or Theme.Warn)
 		end)
@@ -25674,7 +25717,7 @@ local buildOK, buildErr = pcall(function()
 			local readable = 0
 			for _, e in ipairs(DumpStore.Scripts) do
 				if e.Source ~= "" then
-					readable += 1
+					readable = readable + 1
 				end
 			end
 			ScriptViewer.Open()
