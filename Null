@@ -5697,53 +5697,67 @@ local loadGui = parentUI(Create("ScreenGui", {
 local loadCard = Create("CanvasGroup", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 0.5, 0),
-	Size = UDim2.fromOffset(320, 92),
+	Size = UDim2.fromOffset(360, 108),
 	BackgroundColor3 = Theme.Background,
 	BorderSizePixel = 0,
 	GroupTransparency = 1,
 	Parent = loadGui,
 })
-round(loadCard, 12)
-stroke(loadCard, Theme.Stroke, 1, 0.35)
+round(loadCard, 14)
+stroke(loadCard, Theme.Accent, 1.25, 0.55)
+Create("UIGradient", {
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Theme.Background),
+		ColorSequenceKeypoint.new(1, Theme.Panel),
+	}),
+	Rotation = 90,
+	Parent = loadCard,
+})
+Create("Frame", {
+	Size = UDim2.new(1, 0, 0, 2),
+	BackgroundColor3 = Theme.Accent,
+	BorderSizePixel = 0,
+	Parent = loadCard,
+})
 Create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.new(0, 18, 0, 16),
-	Size = UDim2.new(1, -36, 0, 18),
-	Font = Enum.Font.GothamMedium,
-	Text = "Null Hub  ·  Happy Holidays",
-	TextSize = 15,
-	TextColor3 = Theme.Text,
+	Position = UDim2.new(0, 20, 0, 18),
+	Size = UDim2.new(1, -40, 0, 20),
+	Font = Enum.Font.GothamBlack,
+	Text = "NULL HUB",
+	TextSize = 16,
+	TextColor3 = Theme.Snow,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	Parent = loadCard,
 })
 local loadStatus = Create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.new(0, 18, 0, 38),
-	Size = UDim2.new(1, -36, 0, 14),
-	Font = Enum.Font.Gotham,
-	Text = "starting",
+	Position = UDim2.new(0, 20, 0, 44),
+	Size = UDim2.new(1, -40, 0, 14),
+	Font = Enum.Font.GothamMedium,
+	Text = "initializing systems",
 	TextSize = 12,
 	TextColor3 = Theme.TextDim,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	Parent = loadCard,
 })
 local loadTrack = Create("Frame", {
-	Position = UDim2.new(0, 18, 1, -18),
-	Size = UDim2.new(1, -36, 0, 4),
+	Position = UDim2.new(0, 20, 1, -22),
+	Size = UDim2.new(1, -40, 0, 5),
 	BackgroundColor3 = Theme.Off,
 	BorderSizePixel = 0,
 	Parent = loadCard,
 })
-round(loadTrack, 2)
+round(loadTrack, 3)
 local loadFill = Create("Frame", {
 	Size = UDim2.new(0, 0, 1, 0),
 	BackgroundColor3 = Theme.Accent,
 	BorderSizePixel = 0,
 	Parent = loadTrack,
 })
-round(loadFill, 2)
-Create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Parent = loadFill })
-TweenService:Create(loadCard, Tween.Fast, { GroupTransparency = 0 }):Play()
+round(loadFill, 3)
+Create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.AccentGlow), Parent = loadFill })
+TweenService:Create(loadCard, Tween.Mid, { GroupTransparency = 0 }):Play()
 
 local function setLoad(frac, label)
 	if not loadGui.Parent then
@@ -7138,6 +7152,13 @@ end)
 NH.PB = {
 	AutoGreen = false, GreenDunk = false, OpenWindow = false, IgnoreContest = false, IgnoreStamina = false,
 	AutoBlock = false, AutoGuard = false, AutoTakeover = false, AutoSteal = false, ClearLocks = false,
+	-- dump-backed mobile actions (MobileControls / MobileInput keys)
+	AutoSprint = false, AutoPost = false, AutoHand = false, AutoScreen = false, AutoPass = false,
+	MobileDefense = true, TakeoverKey = true, NoFootsteps = false, PerfectRelease = false,
+	ContestGlow = false, LastPass = 0, LastHand = 0, LastScreen = 0, LastPost = 0, _sprintHeld = false,
+	-- range expanders (client detection only — larger reach for steal/block/guard logic)
+	GrabExpand = false, GrabScale = 2.2, HitboxExpand = false, HitboxScale = 1.8, HitboxShow = false,
+	_hitboxParts = {},
 	ESPCarrier = false, ESPOpponents = false, ESPBall = false,
 	Rush = false, RushGap = 4, RushSprint = true, RushKeep = 45, _rushShift = false, RushWhy = "off", Rushes = 0,
 	AutoDribble = false, DribbleSteer = false, DribbleRange = 14, DribbleRate = 0.45, CutScale = 0.75, StaminaFloor = 15, DribbleStyle = "Drive To Hoop", DriveMix = 0.8, LastPick = "-",
@@ -7600,9 +7621,13 @@ function NH.PB.green()
 			local lo = 100 - win
 			local out = v
 			if v < lo then
-				out = math.min(lo + win * 0.55, 100)
+				-- PerfectRelease aims closer to the center of the green window
+				local bias = PB.PerfectRelease and 0.72 or 0.55
+				out = math.min(lo + win * bias, 99.5)
+			elseif PB.PerfectRelease and v < 100 then
+				out = math.clamp(lo + win * 0.78, lo, 99.5)
 			end
-			PB.LastRelease = ("meter %.1f  green starts %.1f  returned %.1f"):format(v, lo, out)
+			PB.LastRelease = ("meter %.1f  green starts %.1f  returned %.1f%s"):format(v, lo, out, PB.PerfectRelease and " · perfect" or "")
 			return true, out
 		end)
 	end
@@ -8184,6 +8209,103 @@ function NH.PB.nextPath(why)
 	until PB._path ~= 3 or type(firesignal) == "function"
 	PB._miss = 0
 	notify("Auto Dribble", ("%s — path → %s"):format(why, PB.PathNames[PB._path] or "?"), Theme.Warn)
+end
+
+-- dump: MobileInput is what mobile buttons + right-stick dribble use
+function NH.PB.mobileTap(code, hold)
+	local MI = NH.PB.load("Modules", "MobileInput")
+	hold = hold or 0.03
+	if MI and type(MI.MobilePress) == "function" then
+		pcall(MI.MobileRelease, code) -- clear stuck
+		local ok = pcall(MI.MobilePress, code)
+		task.delay(hold, function()
+			pcall(MI.MobileRelease, code)
+		end)
+		return ok
+	end
+	return NH.PB.pressOne(2, code)
+end
+
+function NH.PB.mobileHold(code, on)
+	local MI = NH.PB.load("Modules", "MobileInput")
+	if not (MI and type(MI.MobilePress) == "function") then
+		return false
+	end
+	if on then
+		return (pcall(MI.MobilePress, code))
+	end
+	return (pcall(MI.MobileRelease, code))
+end
+
+function NH.PB.muteFootsteps(on)
+	local char = LocalPlayer.Character
+	if not char then
+		return
+	end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("Sound") then
+			local n = string.lower(d.Name)
+			if string.find(n, "foot", 1, true) or string.find(n, "step", 1, true) or string.find(n, "run", 1, true) then
+				d.Volume = on and 0 or d:GetAttribute("NH_Vol") or d.Volume
+				if on and not d:GetAttribute("NH_Vol") then
+					d:SetAttribute("NH_Vol", d.Volume > 0 and d.Volume or 0.5)
+				end
+			end
+		end
+	end
+end
+
+function NH.PB.refreshHitboxes()
+	local PB = NH.PB
+	PB._hitboxParts = PB._hitboxParts or {}
+	local keep = {}
+	local scale = (PB.HitboxExpand and (PB.HitboxScale or 1.8) or 1) * (PB.GrabExpand and 1.15 or 1)
+	local show = PB.HitboxShow or PB.HitboxExpand or PB.GrabExpand
+	if not show then
+		for k, p in pairs(PB._hitboxParts) do
+			pcall(function() p:Destroy() end)
+			PB._hitboxParts[k] = nil
+		end
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				local key = tostring(plr.UserId)
+				keep[key] = true
+				local box = PB._hitboxParts[key]
+				if not (box and box.Parent) then
+					box = Instance.new("Part")
+					box.Name = "NH_Hitbox"
+					box.Anchored = true
+					box.CanCollide = false
+					box.CanQuery = false
+					box.CanTouch = false
+					box.Material = Enum.Material.ForceField
+					box.Color = Color3.fromRGB(56, 189, 248)
+					box.Transparency = 0.72
+					box.Size = Vector3.new(2.4, 5, 2.4) * scale
+					box.Parent = workspace
+					local sel = Instance.new("SelectionBox")
+					sel.Adornee = box
+					sel.LineThickness = 0.03
+					sel.Color3 = Color3.fromRGB(125, 211, 252)
+					sel.SurfaceTransparency = 0.85
+					sel.Parent = box
+					PB._hitboxParts[key] = box
+				end
+				box.Size = Vector3.new(2.4, 5, 2.4) * scale
+				box.CFrame = root.CFrame
+			end
+		end
+	end
+	for k, p in pairs(PB._hitboxParts) do
+		if not keep[k] then
+			pcall(function() p:Destroy() end)
+			PB._hitboxParts[k] = nil
+		end
+	end
 end
 
 NH.PB.CombosByStyle = {
@@ -11112,6 +11234,10 @@ function NH.PB.step()
 		PB.updateHighlights()
 	end
 
+	local stealReach = PB.StealRange * ((PB.GrabExpand and (PB.GrabScale or 2)) or 1)
+	local blockReach = PB.BlockRange * ((PB.HitboxExpand and (PB.HitboxScale or 1.8)) or 1)
+	local guardReach = PB.GuardRange * ((PB.HitboxExpand and (PB.HitboxScale or 1.8)) or 1)
+
 	if PB.AutoBlock and now - PB.LastBlock > 0.2 and LocalPlayer:GetAttribute("MobileBlockReady") == true then
 		PB.LastBlock = now
 		LocalPlayer:SetAttribute("MobileBlockTap", (tonumber(LocalPlayer:GetAttribute("MobileBlockTap")) or 0) + 1)
@@ -11120,7 +11246,7 @@ function NH.PB.step()
 	if PB.AutoGuard and now - PB.LastGuard > 0.25 then
 		if char and not char:FindFirstChild("MainMotor") and char:GetAttribute("IsGuarding") ~= true
 			and not char:GetAttribute("AnkleLocked") and not char:GetAttribute("BlockLocked") then
-			local holder = PB.nearestHolder(math.min(PB.GuardRange, 28))
+			local holder = PB.nearestHolder(math.min(guardReach, 36))
 			-- the game's guard only ever locks onto the carrier, so it is only engaged when the carrier is the target
 			local onCarrier = not PB.GuardMatchup or PB.guardPick().mode == "carrier"
 			if holder and onCarrier then
@@ -11132,7 +11258,7 @@ function NH.PB.step()
 
 	-- the carrier starts a shot near you: jump and block with the game's own block
 	if PB.AutoGuard and PB.JumpBlock and now - PB.LastShotBlock > 0.9 then
-		local holder = PB.nearestHolder(PB.BlockRange)
+		local holder = PB.nearestHolder(blockReach)
 		local hc = holder and holder.Character
 		if hc and hc:GetAttribute("IsShooting") == true then
 			local stamp = hc:GetAttribute("ShotStartedAt")
@@ -11150,7 +11276,7 @@ function NH.PB.step()
 	if PB.AutoSteal and now - PB.LastSteal > 2.9 and char and not char:FindFirstChild("MainMotor")
 		and not char:GetAttribute("BumpLocked") and not char:GetAttribute("AnkleLocked") then
 		local root = getRoot()
-		local holder = PB.nearestHolder(PB.StealRange)
+		local holder = PB.nearestHolder(stealReach)
 		local hc = holder and holder.Character
 		local r = PB.event("StealEvent")
 		if root and hc and r then
@@ -11166,6 +11292,100 @@ function NH.PB.step()
 			PB.LastTake = now
 			r:FireServer()
 		end
+		-- dump also binds Takeover to T through MobileInput
+		if PB.TakeoverKey then
+			PB.mobileTap(Enum.KeyCode.T, 0.05)
+		end
+	end
+
+	-- ===== dump-backed actions (MobileControls keys) =====
+	local hasBall = not PB.noBall()
+	local hum = getHumanoid()
+	local moving = hum and hum.MoveDirection.Magnitude > 0.12
+
+	-- Auto Sprint: LeftShift via MobileInput while moving with the ball
+	if PB.AutoSprint then
+		local want = hasBall and moving and not PB._shoot
+		if want ~= PB._sprintHeld then
+			PB._sprintHeld = want
+			PB.mobileHold(Enum.KeyCode.LeftShift, want)
+		end
+	elseif PB._sprintHeld then
+		PB._sprintHeld = false
+		PB.mobileHold(Enum.KeyCode.LeftShift, false)
+	end
+
+	-- Auto Steal also taps R (MobileControls Steal key) as a second path
+	if PB.AutoSteal and PB.MobileDefense and now - PB.LastSteal > 0.35 and not hasBall then
+		local holder = PB.nearestHolder(stealReach + 1.5)
+		if holder then
+			PB.mobileTap(Enum.KeyCode.R, 0.04)
+		end
+	end
+
+	-- hitbox / grab expand visuals (client-only boxes on opponents)
+	if (PB.HitboxShow or PB.HitboxExpand or PB.GrabExpand) and now - (PB._hitboxAt or 0) > 0.35 then
+		PB._hitboxAt = now
+		pcall(PB.refreshHitboxes)
+	elseif not (PB.HitboxShow or PB.HitboxExpand or PB.GrabExpand) and PB._hitboxParts then
+		for _, p in pairs(PB._hitboxParts) do
+			pcall(function() p:Destroy() end)
+		end
+		PB._hitboxParts = {}
+	end
+
+	-- Auto Block also Space-taps when MobileBlockReady (Block key is Space in dump)
+	if PB.AutoBlock and PB.MobileDefense and now - PB.LastBlock > 0.25 and not hasBall then
+		if LocalPlayer:GetAttribute("MobileBlockReady") == true then
+			PB.mobileTap(Enum.KeyCode.Space, 0.04)
+		end
+	end
+
+	-- Auto Pass: MobilePassTap when ready and a teammate is open
+	if PB.AutoPass and hasBall and now - (PB.LastPass or 0) > 1.2 then
+		if LocalPlayer:GetAttribute("MobilePassReady") == true then
+			PB.LastPass = now
+			LocalPlayer:SetAttribute("MobilePassTap", (tonumber(LocalPlayer:GetAttribute("MobilePassTap")) or 0) + 1)
+		end
+	end
+
+	-- Auto Post Up: hold G with ball when a defender is close
+	if PB.AutoPost and hasBall and now - (PB.LastPost or 0) > 0.4 then
+		local defs = PB.defenders(6)
+		if defs[1] and defs[1].dist < 5.5 then
+			PB.LastPost = now
+			PB.mobileTap(Enum.KeyCode.G, 0.12)
+		end
+	end
+
+	-- Auto Hand switch: H when contested with ball
+	if PB.AutoHand and hasBall and now - (PB.LastHand or 0) > 0.9 then
+		local defs = PB.defenders(5)
+		if defs[1] and defs[1].dist < 4.5 then
+			PB.LastHand = now
+			PB.mobileTap(Enum.KeyCode.H, 0.04)
+		end
+	end
+
+	-- Auto Screen: off-ball, near a teammate who has the ball → V (Screen key)
+	if PB.AutoScreen and not hasBall and now - (PB.LastScreen or 0) > 1.1 then
+		local root = getRoot()
+		if root then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= LocalPlayer and plr.Character and plr.Character:GetAttribute("HasBall") == true then
+					local r2 = plr.Character:FindFirstChild("HumanoidRootPart")
+					if r2 and (r2.Position - root.Position).Magnitude < 12 then
+						PB.LastScreen = now
+						PB.mobileTap(Enum.KeyCode.V, 0.05)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if PB.NoFootsteps then
+		PB.muteFootsteps(true)
 	end
 end
 
@@ -18094,39 +18314,40 @@ local buildOK, buildErr = pcall(function()
 
 	-- ===== watermark =====
 	local watermark = Create("CanvasGroup", {
-		Size = UDim2.fromOffset(0, 26),
+		Size = UDim2.fromOffset(0, 28),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Position = UDim2.new(0, 14, 0, 14),
-		BackgroundColor3 = Theme.Background,
+		BackgroundColor3 = Theme.Panel,
 		BorderSizePixel = 0,
-		GroupTransparency = 0.08,
+		GroupTransparency = 0.05,
 		Parent = gui,
 	})
-	round(watermark, 8)
-	stroke(watermark, Theme.Stroke, 1, 0.4)
+	round(watermark, 9)
+	stroke(watermark, Theme.Accent, 1, 0.72)
 
 	local wmDot = Create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(6, 6),
+		Position = UDim2.new(0, 11, 0.5, 0),
+		Size = UDim2.fromOffset(7, 7),
 		BackgroundColor3 = Theme.Good,
 		BorderSizePixel = 0,
 		Parent = watermark,
 	})
-	round(wmDot, 3)
+	round(wmDot, 4)
+	Create("UIStroke", { Color = Theme.Good, Thickness = 1, Transparency = 0.55, Parent = wmDot })
 
 	local wmText = Create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 24, 0, 0),
+		Position = UDim2.new(0, 26, 0, 0),
 		Size = UDim2.new(0, 0, 1, 0),
 		AutomaticSize = Enum.AutomaticSize.X,
-		Font = Enum.Font.GothamMedium,
-		Text = "Null Hub  ·  --",
+		Font = Enum.Font.GothamBold,
+		Text = "NULL HUB  ·  --",
 		TextSize = 11,
 		TextColor3 = Theme.TextDim,
 		Parent = watermark,
 	})
-	Create("UIPadding", { PaddingRight = UDim.new(0, 12), Parent = wmText })
+	Create("UIPadding", { PaddingRight = UDim.new(0, 14), Parent = wmText })
 
 	do
 		local frames, elapsed = 0, 0
@@ -18592,7 +18813,34 @@ local buildOK, buildErr = pcall(function()
 		["fight baseplate"] = { movement = "Movement", ["combat flags"] = "Combat", combat = "Combat", ["misc remote"] = "Remotes", ["admin / fly remotes"] = "Remotes" },
 		["ring farm"] = { auto = "Farming", ["one-shot"] = "Farming", ["afk / pets"] = "Idle" },
 		["fake an egg"] = { auto = "Automation", sell = "Automation", ["eggs / blocks"] = "Eggs", ["fuse / steal"] = "Eggs", progression = "Progress", misc = "Progress" },
-		["precise basketball"] = { preset = "Presets", shooting = "Shooting", meter = "Shooting", defense = "Defense", dribble = "Dribble", player = "Player", live = "Live", passing = "Passing", rebound = "Passing", ["auto shoot"] = "Shooting", ["court edge"] = "Dribble", takeover = "Takeover", state = "Info", notes = "Info" },
+		["precise basketball"] = {
+			preset = "Start",
+			shooting = "Shooting",
+			["auto shoot"] = "Shooting",
+			meter = "Shooting",
+			dribble = "Dribble",
+			["court edge"] = "Dribble",
+			defense = "Defense",
+			["mobile actions"] = "Actions",
+			["mobile actions (dump)"] = "Actions",
+			player = "Player",
+			takeover = "Player",
+			live = "Visuals",
+			visuals = "Visuals",
+			passing = "Passing",
+			rebound = "Passing",
+			state = "Info",
+			notes = "Info",
+			probe = "Info",
+		},
+		["practical basketball"] = {
+			offense = "Offense",
+			defense = "Defense",
+			movement = "Movement",
+			ball = "Ball",
+			probe = "Info",
+			notes = "Info",
+		},
 		["football fusion 3"] = { movement = "Movement", ["jump & dive"] = "Movement", catch = "Catch", defense = "Defense", ["ball carrier"] = "Carrier", quarterback = "Quarterback", uniform = "Uniform", ["live state"] = "Info", remotes = "Info", notes = "Info" },
 		["ragdoll mma"] = { status = "Overview", autofarm = "Auto", ["optional auto"] = "Auto", survive = "Combat", manual = "Combat", ["grab / throw / slam"] = "Combat", ["blatant pack"] = "Combat", field = "World", notes = "Info" },
 		["half punch"] = { status = "Overview", aura = "Combat", offense = "Combat", ["power config"] = "Power", movement = "Movement", survive = "Survive", esp = "Visuals", admin = "Admin", notes = "Info" },
@@ -24191,7 +24439,7 @@ local buildOK, buildErr = pcall(function()
 	if SelectedMode == "Precise Basketball" and gymPage then
 	local okBlock, errBlock = pcall(function()
 		local PB = NH.PB
-		addParagraph(gymPage, "Controller: shoot = X · sprint = R2 · move = left stick. Manual override, auto-green hold, and guard yield all respect the stick/buttons — not keyboard-only.")
+		addParagraph(gymPage, "Use the category pills under the title (Shooting · Dribble · Defense · Actions · …) to filter. Every toggle has a short description under the name. Controller: shoot X · sprint R2 · stick to move.")
 		-- remember every control on this page by its name so the preset can move the real switches
 		local addToggle = (function(orig)
 			return function(page, name, ...)
@@ -24213,6 +24461,7 @@ local buildOK, buildErr = pcall(function()
 		end)(addSlider)
 
 		addSection(gymPage, "preset")
+		addParagraph(gymPage, "Quick start — one click enables a tuned 1v1 set. Use category pills after to fine-tune.")
 
 		addButton(gymPage, "1v1 PRESET: Turn Everything On", function()
 			local done, missing = PB.applyPreset(true)
@@ -24227,6 +24476,7 @@ local buildOK, buildErr = pcall(function()
 		addParagraph(gymPage, "The 1v1 preset turns on: Auto Green (shots and dunks), Anti Contest, Auto Guard Ball Carrier with Anti Screen / Stay In Front / Auto Block / Auto Steal, Auto Dribble with Steer, Chains, Hunt Threes, Step-Back + shoot and Create Separation, Auto Shoot When Open at Max Contest 20%, Takeover, Rebound Assist, Contest Indicator and Live HUD. Smart Pass stays off because there is nobody to pass to.")
 
 		addSection(gymPage, "shooting")
+		addParagraph(gymPage, "Shooting — Auto Green, meter, net assist/push. Hold shoot as normal; the hub finishes the green for you.")
 
 		addToggle(gymPage, "Net Assist (ball starts at the rim)", false, function(on)
 			PB.NetAssist = on
@@ -24331,6 +24581,7 @@ local buildOK, buildErr = pcall(function()
 		end, "StaminaController reports full stamina, speed and velocity multiplier")
 
 		addSection(gymPage, "defense")
+		addParagraph(gymPage, "Defense — guard, block, steal, contest. Range expanders only widen *client* detection (how far the hub looks / fires); the server still validates real reach.")
 
 		addToggle(gymPage, "Auto Guard Ball Carrier", false, function(on)
 			PB.AutoGuard = on
@@ -24386,10 +24637,32 @@ local buildOK, buildErr = pcall(function()
 		addSlider(gymPage, "Guard Distance", 2, 8, 4, function(v) PB.GuardDist = v end)
 		addSlider(gymPage, "Block Range", 6, 18, 16, function(v) PB.BlockRange = v end)
 		addSlider(gymPage, "Block Delay (ms)", 0, 400, 120, function(v) PB.BlockDelay = v / 1000 end)
-		addSlider(gymPage, "Steal Range", 2, 5, 5, function(v) PB.StealRange = v end)
+		addSlider(gymPage, "Steal Range", 2, 8, 5, function(v) PB.StealRange = v end)
 		addSlider(gymPage, "Guard Hold (s)", 2, 12, 8, function(v) PB.GuardHold = v end)
 
+		addToggle(gymPage, "Grab Expander", false, function(on)
+			PB.GrabExpand = on
+			pcall(PB.refreshHitboxes)
+		end, "multiplies Steal Range for Auto Steal + mobile R taps so you reach further for the ball")
+		addSlider(gymPage, "Grab Scale", 1.2, 3.5, 2.2, function(v)
+			PB.GrabScale = v
+			pcall(PB.refreshHitboxes)
+		end)
+		addToggle(gymPage, "Hitbox Expander", false, function(on)
+			PB.HitboxExpand = on
+			pcall(PB.refreshHitboxes)
+		end, "multiplies Block Range and Guard Range for detection — jump-block and auto-guard engage from farther")
+		addSlider(gymPage, "Hitbox Scale", 1.2, 3, 1.8, function(v)
+			PB.HitboxScale = v
+			pcall(PB.refreshHitboxes)
+		end)
+		addToggle(gymPage, "Show Hitbox Boxes", false, function(on)
+			PB.HitboxShow = on
+			pcall(PB.refreshHitboxes)
+		end, "draws a forcefield box on every opponent so you can see the expanded reach")
+
 		addSection(gymPage, "dribble")
+		addParagraph(gymPage, "Dribble — moves go through MobileInput (same as mobile buttons). Pure Auto Dribble does not slide your body; turn on Dribble Steer if you want steering.")
 
 		addToggle(gymPage, "Auto Dribble", false, function(on)
 			PB.AutoDribble = on
@@ -24597,6 +24870,64 @@ local buildOK, buildErr = pcall(function()
 			else
 				notify("Takeover", r and "not ready yet" or "TakeoverActivateEvent not found", Theme.Warn)
 			end
+		end)
+
+		addSection(gymPage, "mobile actions")
+		addParagraph(gymPage,
+			"Actions — MobileInput keys (same as on-screen buttons): Shoot E · Block/Dunk Space · Steal R · Post/Guard G · Screen V · Sprint Shift · Takeover T · Hand H · Pass attribute.")
+
+		addToggle(gymPage, "Auto Sprint (Shift)", false, function(on)
+			PB.AutoSprint = on
+			if not on and PB._sprintHeld then
+				PB._sprintHeld = false
+				PB.mobileHold(Enum.KeyCode.LeftShift, false)
+			end
+		end, "holds LeftShift through MobileInput while you have the ball and are moving")
+
+		addToggle(gymPage, "Auto Pass (when ready)", false, function(on)
+			PB.AutoPass = on
+		end, "increments MobilePassTap when MobilePassReady is true — game decides the pass target")
+
+		addToggle(gymPage, "Auto Post Up", false, function(on)
+			PB.AutoPost = on
+		end, "taps G when a defender is within ~5.5 studs and you have the ball")
+
+		addToggle(gymPage, "Auto Hand Switch", false, function(on)
+			PB.AutoHand = on
+		end, "taps H when someone is within ~4.5 studs while you hold the ball")
+
+		addToggle(gymPage, "Auto Screen (off-ball)", false, function(on)
+			PB.AutoScreen = on
+		end, "when you do not have the ball, taps V near a teammate who does")
+
+		addToggle(gymPage, "Mobile Defense Keys", true, function(on)
+			PB.MobileDefense = on
+		end, "also fires Steal R and Block Space through MobileInput (on top of remotes/attributes)")
+
+		addToggle(gymPage, "Takeover Also Taps T", true, function(on)
+			PB.TakeoverKey = on
+		end, "when Auto Takeover fires the remote, also taps T the same way mobile does")
+
+		addToggle(gymPage, "Mute Footsteps", false, function(on)
+			PB.NoFootsteps = on
+			PB.muteFootsteps(on)
+		end, "zeros local foot / step / run sounds on your character only")
+
+		addToggle(gymPage, "Perfect Release Assist", false, function(on)
+			PB.PerfectRelease = on
+		end, "on Release override, aims closer to the center of the green window")
+
+		addButton(gymPage, "Tap Steal (R)", function()
+			PB.mobileTap(Enum.KeyCode.R, 0.05)
+			notify("Mobile", "Steal R", Theme.Accent)
+		end)
+		addButton(gymPage, "Tap Block (Space)", function()
+			PB.mobileTap(Enum.KeyCode.Space, 0.05)
+			notify("Mobile", "Block Space", Theme.Accent)
+		end)
+		addButton(gymPage, "Tap Takeover (T)", function()
+			PB.mobileTap(Enum.KeyCode.T, 0.05)
+			notify("Mobile", "Takeover T", Theme.Accent)
 		end)
 
 		addSection(gymPage, "court edge")
