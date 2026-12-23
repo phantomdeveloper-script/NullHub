@@ -17,33 +17,33 @@ local Mouse = LocalPlayer:GetMouse()
 
 
 local Theme = {
-	-- formal modern dark
-	Background   = Color3.fromRGB(8, 16, 26),
-	Panel        = Color3.fromRGB(12, 24, 38),
-	Sidebar      = Color3.fromRGB(6, 12, 20),
-	Titlebar     = Color3.fromRGB(10, 20, 32),
-	Accent       = Color3.fromRGB(0, 200, 255),
-	Accent2      = Color3.fromRGB(255, 138, 90),
-	AccentSoft   = Color3.fromRGB(0, 150, 204),
-	AccentDim    = Color3.fromRGB(10, 74, 106),
-	AccentGlow   = Color3.fromRGB(122, 226, 255),
-	Gold         = Color3.fromRGB(184, 218, 234),
-	Pine         = Color3.fromRGB(64, 140, 110),
-	Snow         = Color3.fromRGB(240, 251, 255),
-	Element      = Color3.fromRGB(16, 32, 50),
-	ElementHover = Color3.fromRGB(22, 44, 68),
-	ElementActive= Color3.fromRGB(14, 70, 104),
-	Text         = Color3.fromRGB(234, 246, 255),
-	TextDim      = Color3.fromRGB(150, 186, 208),
-	TextMute     = Color3.fromRGB(98, 134, 158),
-	Stroke       = Color3.fromRGB(30, 62, 90),
-	StrokeSoft   = Color3.fromRGB(20, 42, 62),
-	Off          = Color3.fromRGB(34, 58, 82),
-	Good         = Color3.fromRGB(78, 168, 128),
-	Warn         = Color3.fromRGB(255, 196, 96),
-	Danger       = Color3.fromRGB(255, 94, 124),
-	Red          = Color3.fromRGB(255, 96, 118),
-	Warm         = Color3.fromRGB(236, 192, 110),
+	-- advanced dark glass — denser contrast, cooler cyan edge
+	Background   = Color3.fromRGB(7, 10, 16),
+	Panel        = Color3.fromRGB(11, 16, 26),
+	Sidebar      = Color3.fromRGB(5, 8, 14),
+	Titlebar     = Color3.fromRGB(9, 13, 22),
+	Accent       = Color3.fromRGB(56, 189, 248),
+	Accent2      = Color3.fromRGB(251, 146, 60),
+	AccentSoft   = Color3.fromRGB(14, 116, 144),
+	AccentDim    = Color3.fromRGB(12, 48, 72),
+	AccentGlow   = Color3.fromRGB(125, 211, 252),
+	Gold         = Color3.fromRGB(186, 230, 253),
+	Pine         = Color3.fromRGB(52, 211, 153),
+	Snow         = Color3.fromRGB(248, 250, 252),
+	Element      = Color3.fromRGB(15, 23, 36),
+	ElementHover = Color3.fromRGB(22, 32, 48),
+	ElementActive= Color3.fromRGB(12, 64, 96),
+	Text         = Color3.fromRGB(241, 245, 249),
+	TextDim      = Color3.fromRGB(148, 163, 184),
+	TextMute     = Color3.fromRGB(100, 116, 139),
+	Stroke       = Color3.fromRGB(30, 41, 59),
+	StrokeSoft   = Color3.fromRGB(21, 28, 42),
+	Off          = Color3.fromRGB(30, 41, 59),
+	Good         = Color3.fromRGB(52, 211, 153),
+	Warn         = Color3.fromRGB(251, 191, 36),
+	Danger       = Color3.fromRGB(248, 113, 113),
+	Red          = Color3.fromRGB(239, 68, 68),
+	Warm         = Color3.fromRGB(251, 191, 36),
 }
 
 local NH = {}
@@ -308,10 +308,11 @@ NH.themeApply(NH.ThemePresets["Deep Glass Black"])
 
 
 local Tween = {
-	Fast = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-	Mid  = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-	Open = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-	Snap = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+	Fast = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+	Mid  = TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+	Open = TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+	Snap = TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+	Soft = TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
 }
 
 local State = {
@@ -5059,8 +5060,12 @@ LocalPlayer.Idled:Connect(function()
 end)
 
 
-NH.UIFont = Enum.Font.Fondamento
-NH.UIFontScale = 1.2 -- cursive reads small, so every size is scaled up
+-- modern type stack — no cursive, crisp hierarchy
+NH.UIFont = Enum.Font.GothamMedium
+NH.UIFontBold = Enum.Font.GothamBold
+NH.UIFontTitle = Enum.Font.GothamBlack
+NH.UIFontMono = Enum.Font.Code
+NH.UIFontScale = 1
 local function Create(className, props, children)
 	local inst = Instance.new(className)
 	for key, value in pairs(props) do
@@ -5068,20 +5073,40 @@ local function Create(className, props, children)
 			inst[key] = value
 		end
 	end
-	local symbolOnly = false
-	if props.Text ~= nil then
-		local t = tostring(props.Text)
-		symbolOnly = (utf8.len(t) or 99) <= 2 and not t:find("%w")
-	end
-	if symbolOnly then
-		-- arrows and close marks stay in their old crisp font and size, the cursive face blurs them
-		if props.Font == nil then
-			inst.Font = Enum.Font.GothamBold
+	if className == "TextLabel" or className == "TextButton" or className == "TextBox" then
+		local explicit = props.Font
+		local symbolOnly = false
+		if props.Text ~= nil then
+			local t = tostring(props.Text)
+			symbolOnly = (utf8.len(t) or 99) <= 2 and not string.find(t, "%w")
 		end
-	elseif className == "TextLabel" or className == "TextButton" or className == "TextBox" then
-		inst.Font = NH.UIFont -- one cursive face for every piece of hub text
-		if props.TextSize and not props.TextScaled then
-			inst.TextSize = math.clamp(math.floor(props.TextSize * NH.UIFontScale + 0.5), 8, 30)
+		if symbolOnly then
+			inst.Font = Enum.Font.GothamBold
+		elseif explicit == Enum.Font.GothamBlack or explicit == Enum.Font.GothamBold then
+			inst.Font = explicit
+		elseif explicit == Enum.Font.Code or explicit == Enum.Font.RobotoMono then
+			inst.Font = NH.UIFontMono
+		elseif explicit == Enum.Font.Gotham or explicit == Enum.Font.GothamMedium or explicit == nil then
+			-- titles vs body: larger TextSize leans Bold
+			local sz = props.TextSize or 14
+			if sz >= 18 then
+				inst.Font = NH.UIFontTitle
+			elseif sz >= 14 or className == "TextButton" then
+				inst.Font = NH.UIFontBold
+			else
+				inst.Font = NH.UIFont
+			end
+		else
+			-- drop any leftover cursive / fantasy faces into the clean stack
+			local f = tostring(explicit)
+			if string.find(f, "Fondamento") or string.find(f, "Fantasy") or string.find(f, "Antique") then
+				inst.Font = NH.UIFontBold
+			else
+				inst.Font = explicit
+			end
+		end
+		if props.TextSize and not props.TextScaled and NH.UIFontScale ~= 1 then
+			inst.TextSize = math.clamp(math.floor(props.TextSize * NH.UIFontScale + 0.5), 9, 32)
 		end
 	end
 	for _, child in ipairs(children or {}) do
@@ -5100,8 +5125,10 @@ end
 local function stroke(inst, color, thickness, transparency)
 	return Create("UIStroke", {
 		Color = color or Theme.Stroke,
-		Thickness = thickness or 1,
-		Transparency = transparency or 0,
+		Thickness = thickness or 1.15,
+		Transparency = transparency ~= nil and transparency or 0.15,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		LineJoinMode = Enum.LineJoinMode.Round,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = inst,
 	})
@@ -6754,7 +6781,8 @@ NH.PB = {
 	AutoBlock = false, AutoGuard = false, AutoTakeover = false, AutoSteal = false, ClearLocks = false,
 	ESPCarrier = false, ESPOpponents = false, ESPBall = false,
 	Rush = false, RushGap = 4, RushSprint = true, RushKeep = 45, _rushShift = false, RushWhy = "off", Rushes = 0,
-	AutoDribble = false, DribbleSteer = false, DribbleRange = 14, DribbleRate = 0.2, CutScale = 0.8, StaminaFloor = 15, DribbleStyle = "Drive To Hoop", DriveMix = 0.8, LastPick = "-",
+	AutoDribble = false, DribbleSteer = false, DribbleRange = 14, DribbleRate = 0.45, CutScale = 0.75, StaminaFloor = 15, DribbleStyle = "Drive To Hoop", DriveMix = 0.8, LastPick = "-",
+	DribbleBody = false, -- Auto Dribble alone: keys only, no hum:Move body slide
 	ShootMaxContest = 40, GuardMatchup = true, DriveSpeed = 8, _gp = nil, _gpAt = 0, _man = nil, _manCand = nil, _manCandAt = 0, _cv = nil, _driveUntil = 0,
 	AntiScreen = false, _screenChar = nil, _screenOrig = nil, _screenConn = nil,
 	ChainsOn = true, ChainChance = 70, _queue = nil, _chainAt = 0, _chainNext = 0, _chainCut = 0.6, _chainFin = false,
@@ -8366,15 +8394,22 @@ function NH.PB.pressCombo(combo)
 		return
 	end
 	combo = string.upper(combo)
-	-- hard unstick: if a previous combo never cleared, force it
 	if PB._comboBusy then
-		if os.clock() - (PB._comboBusyAt or 0) < 1.4 then
+		if os.clock() - (PB._comboBusyAt or 0) < 1.5 then
 			return
 		end
 		PB._comboBusy = false
 	end
 	PB._comboBusy = true
 	PB._comboBusyAt = os.clock()
+	-- freeze walk so the body does not slide while the move should play
+	pcall(function()
+		local hum = getHumanoid()
+		if hum then
+			hum:Move(Vector3.zero, false)
+		end
+		PB._steer = nil
+	end)
 	task.spawn(function()
 		local finished = false
 		local function done()
@@ -8384,41 +8419,61 @@ function NH.PB.pressCombo(combo)
 			finished = true
 			PB._comboBusy = false
 		end
-		-- safety unlock no matter what
-		task.delay(1.35, done)
+		task.delay(1.5, done)
 		pcall(function()
 			local OB = PB.player("OnBallMovement")
+			local MI = PB.load("Modules", "MobileInput")
 			local t0 = os.clock()
-			local sentOk = true
-			local anyOk = false
+			local codes = {}
 			for i = 1, #combo do
-				local letter = combo:sub(i, i)
-				local code = Enum.KeyCode[letter]
-				if not code then
-					sentOk = false
-				else
-					local ok = PB.press(code)
-					anyOk = anyOk or ok
-					if not ok then
-						sentOk = false
+				local code = Enum.KeyCode[combo:sub(i, i)]
+				if code then
+					codes[#codes + 1] = code
+				end
+			end
+			if #codes == 0 then
+				done()
+				return
+			end
+			-- ONE clean path: MobileInput holds keys like the on-screen buttons (best match to the game)
+			local anyOk = false
+			if MI and type(MI.MobilePress) == "function" then
+				for i, code in ipairs(codes) do
+					if pcall(MI.MobilePress, code) then
+						anyOk = true
+					end
+					if i < #codes then
+						task.wait(0.05)
 					end
 				end
-				if i < #combo then
-					task.wait(0.045) -- game window for joining keys is ~0.15s; stay inside it
+				task.wait(0.06)
+				for _, code in ipairs(codes) do
+					pcall(MI.MobileRelease, code)
 				end
+				PB._path = 1
+			else
+				-- fallback: VirtualInputManager, one path only (no triple-fire)
+				for i, code in ipairs(codes) do
+					if PB.pressOne(2, code) then
+						anyOk = true
+					end
+					if i < #codes then
+						task.wait(0.05)
+					end
+				end
+				PB._path = 2
 			end
 			PB.Sent += 1
 			PB.LastCombo = combo
 			if not anyOk then
-				PB.nextPath("no input path accepted the key")
+				PB.nextPath("dribble key not accepted")
 				done()
 				return
 			end
-			-- wait for animation / IsDribbling, but do not block forever
 			local reacted = false
-			local deadline = os.clock() + 0.55
+			local deadline = os.clock() + 0.7
 			while os.clock() < deadline do
-				task.wait(0.025)
+				task.wait(0.03)
 				if (PB._moveSeen or 0) >= t0 - 0.05 then
 					reacted = true
 					break
@@ -8440,12 +8495,12 @@ function NH.PB.pressCombo(combo)
 				PB._miss = 0
 			else
 				PB._miss = (PB._miss or 0) + 1
-				if PB._miss >= 8 then
-					PB.nextPath("8 combos with no reaction")
+				if PB._miss >= 6 then
+					PB.nextPath("moves not registering")
 				end
 			end
 		end)
-		task.wait(0.05)
+		task.wait(0.08)
 		done()
 	end)
 end
@@ -9455,7 +9510,14 @@ end
 function NH.PB.dribbleMove()
 	local PB = NH.PB
 	local pick = PB._steer
-	if not pick or PB._shoot or not (PB.DribbleSteer or pick.hunt or pick.sep) then
+	-- body slide only when DribbleSteer / Rush / DribbleBody is on — pure Auto Dribble is keys-only
+	if not pick or PB._shoot or PB._comboBusy then
+		return
+	end
+	if not (PB.DribbleSteer or PB.DribbleBody or pick.rush or pick.sep) then
+		return
+	end
+	if not (PB.DribbleSteer or pick.hunt or pick.sep or pick.rush) then
 		return
 	end
 	if os.clock() - (pick.born or 0) > 0.6 then
@@ -16009,25 +16071,27 @@ function HorrorKit.stylePage(page)
 	if not page then
 		return
 	end
-	local blood = Color3.fromRGB(170, 22, 22)
-	local ash = Color3.fromRGB(205, 175, 175)
+	local blood = Color3.fromRGB(190, 36, 36)
+	local ash = Color3.fromRGB(214, 186, 186)
 	for _, d in ipairs(page:GetDescendants()) do
 		if d:IsA("TextLabel") or d:IsA("TextButton") then
 			pcall(function()
-				d.Font = Enum.Font.Fantasy
+				-- keep the modern stack; horror is color weight, not cursive
+				local sz = d.TextSize or 14
+				d.Font = sz >= 16 and Enum.Font.GothamBold or Enum.Font.GothamMedium
 				local t = d.Text or ""
 				if #t <= 24 and string.upper(t) == t and #t > 2 then
 					d.TextColor3 = blood
 				elseif d:IsA("TextButton") then
-					d.TextColor3 = Color3.fromRGB(220, 45, 45)
+					d.TextColor3 = Color3.fromRGB(232, 64, 64)
 				else
 					d.TextColor3 = ash
 				end
 				if not d:FindFirstChildOfClass("UIStroke") then
 					local s = Instance.new("UIStroke")
-					s.Color = Color3.fromRGB(50, 0, 0)
-					s.Thickness = 0.85
-					s.Transparency = 0.3
+					s.Color = Color3.fromRGB(48, 8, 8)
+					s.Thickness = 0.9
+					s.Transparency = 0.35
 					s.Parent = d
 				end
 			end)
@@ -25284,15 +25348,23 @@ local buildOK, buildErr = pcall(function()
 		local function fontPass()
 			for _, d in ipairs(gui:GetDescendants()) do
 				if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
-					local t = d.Text
-					if not ((utf8.len(t) or 99) <= 2 and not t:find("%w")) then
-						d.Font = NH.UIFont
+					local t = d.Text or ""
+					local symbol = (utf8.len(t) or 99) <= 2 and not string.find(t, "%w")
+					if symbol then
+						d.Font = Enum.Font.GothamBold
+					else
+						local f = tostring(d.Font)
+						-- strip any leftover cursive / decorative faces
+						if string.find(f, "Fondamento") or string.find(f, "Fantasy") or string.find(f, "Antique") or string.find(f, "Garamond") then
+							local sz = d.TextSize or 14
+							d.Font = sz >= 18 and NH.UIFontTitle or (sz >= 14 and NH.UIFontBold or NH.UIFont)
+						end
 					end
 				end
 			end
 		end
 		pcall(fontPass)
-		task.delay(1.5, function()
+		task.delay(1.2, function()
 			pcall(fontPass)
 		end)
 	end)
